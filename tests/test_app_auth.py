@@ -99,7 +99,34 @@ def test_token_for_reads_the_configured_app_without_leaking_the_key(tmp_path: Pa
     assert caught.value.code == "app_not_configured"
 
 
-def test_reviewer_key_is_only_readable_by_the_poster_user(tmp_path: Path):
+def test_token_for_passes_the_checked_key_bytes_to_the_signer(tmp_path: Path):
+    m = _load()
+    path = _key(tmp_path)
+    seen: dict = {}
+
+    def signer(claims, key):
+        seen["key"] = key
+        return "jwt"
+
+    config = {
+        "github_apps": {
+            "coordinator": {"app_id": 1234, "installation_id": 99, "key_path": str(path)}
+        }
+    }
+    m.token_for(config, signer,
+                lambda url, headers, body: {"token": "ghs_abc", "expires_at": LIVE_EXPIRY}, now=NOW)
+    assert seen["key"] == path.read_bytes()
+
+    seen.clear()
+    os.chmod(path, 0o644)
+    with pytest.raises(m.AppAuthError) as caught:
+        m.token_for(config, signer,
+                    lambda url, headers, body: {"token": "ghs_abc", "expires_at": LIVE_EXPIRY}, now=NOW)
+    assert caught.value.code == "app_key_permissions"
+    assert seen == {}
+
+
+def test_reviewer_key_mode_must_be_0600(tmp_path: Path):
     m = _load()
     path = _key(tmp_path, 0o600)
     config = {"github_apps": {"reviewer": {"key_path": str(path), "poster_user": "rizzstack-reviewer"}}}
@@ -124,7 +151,7 @@ def test_missing_or_unparseable_expiry_is_refused(expires_at):
     assert cache == {}
 
 
-def test_expired_token_is_not_cached():
+def test_expired_token_is_refused():
     m = _load()
     calls = []
 
@@ -133,14 +160,28 @@ def test_expired_token_is_not_cached():
         return {"token": "ghs_abc", "expires_at": STALE_EXPIRY}
 
     cache: dict = {}
-    first = m.installation_token(1234, 99, lambda claims: "jwt", http, cache, now=NOW)
-    second = m.installation_token(1234, 99, lambda claims: "jwt", http, cache, now=NOW + 30)
-    assert first["token"] == second["token"] == "ghs_abc"
-    assert len(calls) == 2
+    with pytest.raises(m.AppAuthError) as caught:
+        m.installation_token(1234, 99, lambda claims: "jwt", http, cache, now=NOW)
+    assert caught.value.code == "app_token_expired"
+    assert len(calls) == 1
     assert cache == {}
 
 
-def test_missing_token_is_refused():
+@pytest.mark.parametrize("token", [None, "", 123])
+def test_missing_token_is_refused(token):
+    m = _load()
+    cache: dict = {}
+
+    def http(url, headers, body):
+        return {"token": token, "expires_at": LIVE_EXPIRY}
+
+    with pytest.raises(m.AppAuthError) as caught:
+        m.installation_token(1234, 99, lambda claims: "jwt", http, cache, now=NOW)
+    assert caught.value.code == "app_token_missing"
+    assert cache == {}
+
+
+def test_absent_token_key_is_refused():
     m = _load()
     cache: dict = {}
 
@@ -153,7 +194,7 @@ def test_missing_token_is_refused():
     assert cache == {}
 
 
-@pytest.mark.parametrize("installation_id", [0, -1, "99", None])
+@pytest.mark.parametrize("installation_id", [0, -1, "99", None, True, False])
 def test_installation_id_must_be_a_positive_integer(installation_id):
     m = _load()
     calls = []
