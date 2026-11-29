@@ -2,7 +2,7 @@
  "id": "app-identity-r2",
  "title": "GitHub App installation tokens and reviewer key isolation (r2)",
  "contract_version": "acdd/1",
- "source_rev": "1bebf62dc74c39bd230bd50ceebb346285ed0754",
+ "source_rev": "74d8fa2c12ff0e22d8ef1a5a0dec954b70bdcae9",
  "risk": {
   "blast_radius": "the coordinator's GitHub identity and the reviewer app's signing key",
   "reasons": [
