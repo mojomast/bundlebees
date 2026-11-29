@@ -56,7 +56,9 @@
    "env -u PYTHONPATH python3 -m pytest -q -p no:cacheprovider tests/test_app_auth.py"
   ],
   "independent": true,
-  "integration": false
+  "integration": false,
+  "red_shape": "test-failures",
+  "red_note": "On source_rev the module is absent; the autouse cache fixture tolerates ModuleNotFoundError so the suite fails in the test bodies, not at setup."
  },
  "evidence_required": [
   "red",
