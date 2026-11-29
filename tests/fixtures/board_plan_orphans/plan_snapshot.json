@@ -1,0 +1,62 @@
+{
+  "schema": "rizzstack.feature-batch/1",
+  "batch": "recorded-batch",
+  "objective": "recorded objective scrubbed",
+  "created_at": "2026-11-24T10:48:00Z",
+  "waves": [
+    {
+      "wave": 1,
+      "name": "wave 1 - first pass",
+      "status": "closed",
+      "slices": [
+        {
+          "id": "t_idref001",
+          "title": "referenced by a slice id",
+          "status": "merged",
+          "repo": "bundlebees",
+          "board_card": null,
+          "branch": "feat/recorded-one",
+          "attempt_id": null,
+          "note": "recorded note scrubbed"
+        },
+        {
+          "id": "REF-TWO",
+          "title": "referenced by a board card field",
+          "status": "merged",
+          "repo": "bundlebees",
+          "board_card": "t_ref000002",
+          "branch": "feat/recorded-two",
+          "attempt_id": null,
+          "note": "recorded note scrubbed"
+        },
+        {
+          "id": "PLAN-ONLY-ONE",
+          "title": "planned without a board card",
+          "status": "planned",
+          "repo": "bundlebees",
+          "board_card": null,
+          "branch": null,
+          "attempt_id": null,
+          "note": "recorded note scrubbed"
+        }
+      ]
+    },
+    {
+      "wave": 9,
+      "name": "wave 9 - owner round",
+      "status": "in-progress",
+      "slices": [
+        {
+          "id": "PLAN-ONLY-TWO",
+          "title": "another planned slice without a card",
+          "status": "planned",
+          "repo": "bundlebees",
+          "board_card": null,
+          "branch": null,
+          "attempt_id": null,
+          "note": "recorded note scrubbed"
+        }
+      ]
+    }
+  ]
+}
