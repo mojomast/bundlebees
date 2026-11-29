@@ -1,0 +1,150 @@
+{
+ "id": "app-identity-r2",
+ "title": "GitHub App installation tokens and reviewer key isolation (r2)",
+ "contract_version": "acdd/1",
+ "source_rev": "1bebf62dc74c39bd230bd50ceebb346285ed0754",
+ "risk": {
+  "blast_radius": "the coordinator's GitHub identity and the reviewer app's signing key",
+  "reasons": [
+   "this code holds the keys that post reviews and push branches"
+  ],
+  "tier": "high"
+ },
+ "authorization": {
+  "human_gates": [
+   "merge",
+   "tag",
+   "release",
+   "deploy",
+   "publish"
+  ],
+  "not_authorized": [
+   "merge",
+   "tag",
+   "release",
+   "deploy",
+   "publish",
+   "restart",
+   "force-push",
+   "branch deletion",
+   "edit approved tests"
+  ]
+ },
+ "tdd": {
+  "applicable": true
+ },
+ "scope": {
+  "assigned_files": [
+   "bundlebees_plugin/app_auth.py",
+   "bundlebees_plugin/settings.py",
+   "plugin.yaml"
+  ],
+  "prohibited": [
+   "tests/test_app_auth.py",
+   "CHANGELOG.md",
+   ".rizzstack/**"
+  ],
+  "read_only": [
+   "bundlebees_plugin/cli.py"
+  ],
+  "test_files": [
+   "tests/test_app_auth.py"
+  ]
+ },
+ "verification": {
+  "commands": [
+   "env -u PYTHONPATH python3 -m pytest -q -p no:cacheprovider tests/test_app_auth.py"
+  ],
+  "independent": true,
+  "integration": false
+ },
+ "evidence_required": [
+  "red",
+  "green",
+  "review"
+ ],
+ "outcome": {
+  "observable_behavior": [
+   "claims are short-lived and issued for the app",
+   "tokens are cached only while genuinely live and re-minted after expiry",
+   "a token response without a usable expiry or token is refused, not cached",
+   "an insecurely permissioned key is refused"
+  ],
+  "summary": "Mint coordinator installation tokens from the app private key (short-lived JWT, cached only while the token's expires_at is parseable, in the future and not already passed), refuse a key readable by group/other, never return key material, and accept the reviewer key path only at 0600."
+ },
+ "interfaces": [],
+ "acceptance_criteria": [
+  {
+   "id": "AC-001",
+   "statement": "build_claims sets iss to the app id, iat 60 s back and exp 540 s ahead.",
+   "tests": [
+    "tests/test_app_auth.py::test_claims_are_short_lived_and_issued_for_the_app"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-002",
+   "statement": "A cached installation token is reused within its lifetime and re-minted after expiry, with a fixture expiry later than the clock.",
+   "tests": [
+    "tests/test_app_auth.py::test_installation_token_is_cached_until_just_before_expiry"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-003",
+   "statement": "A private key with mode 0644 is refused with app_key_permissions.",
+   "tests": [
+    "tests/test_app_auth.py::test_group_readable_key_is_refused"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-004",
+   "statement": "token_for returns the token without key material and refuses an unconfigured app with app_not_configured.",
+   "tests": [
+    "tests/test_app_auth.py::test_token_for_reads_the_configured_app_without_leaking_the_key"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-005",
+   "statement": "The reviewer key path is accepted at 0600 and refused at 0640.",
+   "tests": [
+    "tests/test_app_auth.py::test_reviewer_key_is_only_readable_by_the_poster_user"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-006",
+   "statement": "A missing, empty or unparseable expires_at is refused with app_token_expiry and nothing is cached.",
+   "tests": [
+    "tests/test_app_auth.py::test_missing_or_unparseable_expiry_is_refused"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-007",
+   "statement": "A token whose expires_at is already in the past is returned but not cached; the next call re-mints.",
+   "tests": [
+    "tests/test_app_auth.py::test_expired_token_is_not_cached"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-008",
+   "statement": "A token response without a token is refused with app_token_missing, not KeyError, and nothing is cached.",
+   "tests": [
+    "tests/test_app_auth.py::test_missing_token_is_refused"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-009",
+   "statement": "installation_id must be a positive integer before it is placed in a URL; otherwise app_installation_invalid and no HTTP call is made.",
+   "tests": [
+    "tests/test_app_auth.py::test_installation_id_must_be_a_positive_integer"
+   ],
+   "verification": "test"
+  }
+ ]
+}
