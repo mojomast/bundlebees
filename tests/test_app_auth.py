@@ -43,8 +43,17 @@ def _load():
 
 @pytest.fixture(autouse=True)
 def _fresh_token_cache():
-    """The module keeps a process-global token cache; each test starts empty."""
-    module = _load()
+    """The module keeps a process-global token cache; each test starts empty.
+
+    On the RED commit the module does not exist yet, so the fixture yields
+    without clearing: the test bodies then fail on the missing import (an
+    assertion-shaped failure), rather than every test erroring in setup.
+    """
+    try:
+        module = _load()
+    except ModuleNotFoundError:
+        yield
+        return
     module._TOKEN_CACHE.clear()
     yield
     module._TOKEN_CACHE.clear()
