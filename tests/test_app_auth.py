@@ -41,6 +41,15 @@ def _load():
     return importlib.import_module("bundlebees_plugin.app_auth")
 
 
+@pytest.fixture(autouse=True)
+def _fresh_token_cache():
+    """The module keeps a process-global token cache; each test starts empty."""
+    module = _load()
+    module._TOKEN_CACHE.clear()
+    yield
+    module._TOKEN_CACHE.clear()
+
+
 def test_claims_are_short_lived_and_issued_for_the_app():
     m = _load()
     claims = m.build_claims(1234, NOW)
@@ -58,7 +67,9 @@ def test_installation_token_is_cached_until_just_before_expiry():
 
     def http(url, headers, body):
         calls.append((url, body))
-        return {"token": "ghs_abc", "expires_at": LIVE_EXPIRY}
+        # A re-mint must receive a live expiry: AC-007 refuses an expired one.
+        expires = f"2027-01-15T{9 + len(calls):02d}:00:00Z"
+        return {"token": "ghs_abc", "expires_at": expires}
 
     cache: dict = {}
     first = m.installation_token(1234, 99, signer, http, cache, now=NOW)
@@ -89,13 +100,13 @@ def test_token_for_reads_the_configured_app_without_leaking_the_key(tmp_path: Pa
             }
         }
     }
-    result = m.token_for(config, lambda claims: "jwt",
+    result = m.token_for(config, lambda claims, key: "jwt",
                        lambda url, headers, body: {"token": "ghs_abc", "expires_at": LIVE_EXPIRY},
                        now=NOW)
     assert result["token"] == "ghs_abc"
     assert "private" not in str(result).lower()
     with pytest.raises(m.AppAuthError) as caught:
-        m.token_for({}, lambda c: "jwt", lambda *a: {}, now=NOW)
+        m.token_for({}, lambda c, k: "jwt", lambda *a: {}, now=NOW)
     assert caught.value.code == "app_not_configured"
 
 
