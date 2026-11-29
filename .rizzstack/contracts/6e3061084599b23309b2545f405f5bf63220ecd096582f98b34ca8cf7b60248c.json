@@ -1,0 +1,173 @@
+{
+  "id": "app-identity-r2",
+  "title": "GitHub App installation tokens and reviewer key isolation (r2)",
+  "contract_version": "acdd/1",
+  "source_rev": "381a0757999ac555e4af76d302ccd5dcb6c31915",
+  "risk": {
+    "blast_radius": "the coordinator's GitHub identity and the reviewer app's signing key",
+    "reasons": [
+      "this code holds the keys that post reviews and push branches"
+    ],
+    "tier": "high"
+  },
+  "authorization": {
+    "human_gates": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish"
+    ],
+    "not_authorized": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish",
+      "restart",
+      "force-push",
+      "branch deletion",
+      "edit approved tests"
+    ]
+  },
+  "tdd": {
+    "applicable": true
+  },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/app_auth.py",
+      "bundlebees_plugin/settings.py",
+      "plugin.yaml"
+    ],
+    "prohibited": [
+      "tests/test_app_auth.py",
+      "CHANGELOG.md",
+      ".rizzstack/**"
+    ],
+    "read_only": [
+      "bundlebees_plugin/cli.py"
+    ],
+    "test_files": [
+      "tests/test_app_auth.py"
+    ]
+  },
+  "verification": {
+    "commands": [
+      "env -u PYTHONPATH python3 -m pytest -q -p no:cacheprovider tests/test_app_auth.py"
+    ],
+    "independent": true,
+    "integration": false,
+    "red_shape": "test-failures",
+    "red_note": "On source_rev the module is absent; the autouse cache fixture tolerates ModuleNotFoundError so the suite fails in the test bodies, not at setup."
+  },
+  "evidence_required": [
+    "red",
+    "green",
+    "review"
+  ],
+  "outcome": {
+    "observable_behavior": [
+      "claims are short-lived and issued for the app",
+      "tokens are cached only while genuinely live; an expired token is refused",
+      "a token response without a usable expiry or token is refused, not cached",
+      "the signer receives the permission-checked key bytes",
+      "an insecurely permissioned key is refused"
+    ],
+    "summary": "Mint coordinator installation tokens from the app private key (short-lived JWT; cached only while the token's expires_at is parseable and in the future), refuse an already-expired token or one with no usable token string, pass the mode-checked key bytes to the signer, refuse a key readable by group/other, never return key material, and accept the reviewer key path only at 0600."
+  },
+  "interfaces": [],
+  "acceptance_criteria": [
+    {
+      "id": "AC-001",
+      "statement": "build_claims sets iss to the app id, iat 60 s back and exp 540 s ahead.",
+      "tests": [
+        "tests/test_app_auth.py::test_claims_are_short_lived_and_issued_for_the_app"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-002",
+      "statement": "A cached installation token is reused within its lifetime and re-minted after expiry; the fixture returns a live expiry on every mint, so the re-mint is not refused as expired.",
+      "tests": [
+        "tests/test_app_auth.py::test_installation_token_is_cached_until_just_before_expiry"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-003",
+      "statement": "A private key with mode 0644 is refused with app_key_permissions.",
+      "tests": [
+        "tests/test_app_auth.py::test_group_readable_key_is_refused"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-004",
+      "statement": "token_for returns the token without key material and refuses an unconfigured app with app_not_configured.",
+      "tests": [
+        "tests/test_app_auth.py::test_token_for_reads_the_configured_app_without_leaking_the_key"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-005",
+      "statement": "The reviewer key path is accepted at 0600 and refused at 0640.",
+      "tests": [
+        "tests/test_app_auth.py::test_reviewer_key_mode_must_be_0600"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-006",
+      "statement": "A missing, empty or unparseable expires_at is refused with app_token_expiry and nothing is cached.",
+      "tests": [
+        "tests/test_app_auth.py::test_missing_or_unparseable_expiry_is_refused"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-007",
+      "statement": "A token whose expires_at is already in the past is refused with app_token_expired and nothing is cached.",
+      "tests": [
+        "tests/test_app_auth.py::test_expired_token_is_refused"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-008",
+      "statement": "A token response whose token is absent, empty, None or not a string is refused with app_token_missing, and nothing is cached.",
+      "tests": [
+        "tests/test_app_auth.py::test_missing_token_is_refused",
+        "tests/test_app_auth.py::test_absent_token_key_is_refused"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-009",
+      "statement": "installation_id must be a positive integer before it is placed in a URL; 0, negatives, strings, None and booleans are refused with app_installation_invalid and no HTTP call is made.",
+      "tests": [
+        "tests/test_app_auth.py::test_installation_id_must_be_a_positive_integer"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-010",
+      "statement": "token_for passes the permission-checked key bytes to the signer; a 0644 key never reaches the signer.",
+      "tests": [
+        "tests/test_app_auth.py::test_token_for_passes_the_checked_key_bytes_to_the_signer"
+      ],
+      "verification": "test"
+    }
+  ],
+  "review": {
+    "status": "approved",
+    "approved_by": "approved: 6e306108 (app-identity-r2, tests-only RED 381a0757; full 6e3061084599b23309b2545f405f5bf63220ecd096582f98b34ca8cf7b60248c), 2026-11-29",
+    "approved_at": "2026-11-29T17:01:30Z",
+    "contract_sha256": "6e3061084599b23309b2545f405f5bf63220ecd096582f98b34ca8cf7b60248c",
+    "test_collection": {
+      "manifest_sha256": "c0c36133dbf4c298cdd5d9b2958f47583df238802697542d8b3258c7b6c1ed9c",
+      "source_rev": "381a0757999ac555e4af76d302ccd5dcb6c31915",
+      "collected": 20
+    }
+  }
+}
