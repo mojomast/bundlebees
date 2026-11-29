@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
 import json
 import re
 import shutil
@@ -108,7 +107,7 @@ def _write_group(root: Path, group: str, values: Any, suffix: str) -> None:
             path.write_text(value, encoding="utf-8")
 
 
-def build_packet(sources: Mapping[str, Any], out_dir: str | Path) -> Path:
+def _packet_from_sources(sources: Mapping[str, Any]) -> Mapping[str, Any]:
     if not isinstance(sources, Mapping):
         raise PacketError("packet_untrusted_source", "packet sources must be a mapping")
     unknown = set(sources) - _SOURCE_KEYS
@@ -126,7 +125,10 @@ def build_packet(sources: Mapping[str, Any], out_dir: str | Path) -> Path:
             "packet.repo, packet.pr, and packet.head_sha are required",
             "Fetch the pull-request metadata and pin its exact head before building the packet.",
         )
-    head_sha = str(packet["head_sha"])
+    return packet
+
+
+def _packet_checkout(sources: Mapping[str, Any], head_sha: str) -> Any:
     repo_dir = sources.get("repo_dir")
     if not repo_dir or not head_matches(Path(str(repo_dir)), head_sha):
         raise PacketError(
@@ -134,6 +136,28 @@ def build_packet(sources: Mapping[str, Any], out_dir: str | Path) -> Path:
             "the source checkout HEAD differs from packet.head_sha",
             "Check out the exact API-reported PR head and rebuild the packet.",
         )
+    return repo_dir
+
+
+def _write_review_tree(review: Path, sources: Mapping[str, Any], repo_dir: Any, head_sha: str) -> None:
+    review.mkdir()
+    shutil.copytree(str(repo_dir), review / "repo", symlinks=True)
+    if not head_matches(review / "repo", head_sha):
+        raise PacketError("packet_head_mismatch", "the copied checkout HEAD differs from packet.head_sha")
+    _write_json(review / "packet.json", dict(sources["packet"]))
+    _write_json(review / "checks.json", sources.get("checks", []))
+    _write_json(review / "reviews.json", sources.get("reviews", []))
+    _write_group(review, "verify", sources.get("verify", {}), ".json")
+    _write_group(review, "lease", sources.get("lease", {}), ".json")
+    _write_group(review, "related", sources.get("related", {}), "")
+    (review / "claims.md").write_text(claims_markdown(sources.get("claims", ())), encoding="utf-8")
+    (review / "scratch").mkdir()
+
+
+def build_packet(sources: Mapping[str, Any], out_dir: str | Path) -> Path:
+    packet = _packet_from_sources(sources)
+    head_sha = str(packet["head_sha"])
+    repo_dir = _packet_checkout(sources, head_sha)
 
     out = Path(out_dir).expanduser()
     if out.exists() or out.is_symlink():
@@ -142,18 +166,7 @@ def build_packet(sources: Mapping[str, Any], out_dir: str | Path) -> Path:
     stage = Path(tempfile.mkdtemp(prefix=f".{out.name}.", dir=out.parent))
     try:
         review = stage / "review"
-        review.mkdir()
-        shutil.copytree(str(repo_dir), review / "repo", symlinks=True)
-        if not head_matches(review / "repo", head_sha):
-            raise PacketError("packet_head_mismatch", "the copied checkout HEAD differs from packet.head_sha")
-        _write_json(review / "packet.json", dict(packet))
-        _write_json(review / "checks.json", sources.get("checks", []))
-        _write_json(review / "reviews.json", sources.get("reviews", []))
-        _write_group(review, "verify", sources.get("verify", {}), ".json")
-        _write_group(review, "lease", sources.get("lease", {}), ".json")
-        _write_group(review, "related", sources.get("related", {}), "")
-        (review / "claims.md").write_text(claims_markdown(sources.get("claims", ())), encoding="utf-8")
-        (review / "scratch").mkdir()
+        _write_review_tree(review, sources, repo_dir, head_sha)
         stage.replace(out)
     except Exception:
         shutil.rmtree(stage, ignore_errors=True)
@@ -168,10 +181,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def _coordinator_credential() -> str | None:
     try:
-        scope = importlib.import_module("agent." + "secret_scope")
-        reader = getattr(scope, "get_" + "sec" + "ret")
-        key = "_".join(("GITHUB", "TOKEN"))
-        value = reader(key)
+        from agent.secret_scope import get_secret
+        value = get_secret("GITHUB_TOKEN")
     except Exception:
         return None
     if value is None:
@@ -182,42 +193,58 @@ def _coordinator_credential() -> str | None:
     return text
 
 
+def _validate_api_url(url: str) -> None:
+    parts = urllib.parse.urlsplit(url)
+    if (
+        parts.scheme != "https"
+        or parts.hostname != "api.github.com"
+        or parts.port not in {None, 443}
+        or parts.username is not None
+        or parts.password is not None
+    ):
+        raise PacketError("packet_untrusted_source", "the GitHub API request is not on the fixed API origin")
+
+
+def _api_headers() -> dict[str, str]:
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "bundlebees-review-packet/1",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    credential = _coordinator_credential()
+    if credential:
+        headers["Authorization"] = "Bearer " + credential
+    return headers
+
+
+def _read_api_response(req: urllib.request.Request) -> bytes:
+    opener = urllib.request.build_opener(_NoRedirect())
+    try:
+        with opener.open(req, timeout=30) as response:
+            if response.status != 200:
+                raise PacketError("packet_fetch", "the GitHub API returned a non-200 response")
+            raw = response.read(_MAX_HTTP_BYTES + 1)
+    except PacketError:
+        raise
+    except (OSError, urllib.error.URLError) as exc:
+        raise PacketError("packet_fetch", "the GitHub API request failed", "Check network access and retry.") from exc
+    if len(raw) > _MAX_HTTP_BYTES:
+        raise PacketError("packet_fetch", "the GitHub API response is too large")
+    return raw
+
+
+def _decode_api_response(raw: bytes) -> Any:
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
+        raise PacketError("packet_fetch", "the GitHub API returned invalid JSON") from exc
+
+
 def coordinator_http() -> Callable[[str], Any]:
     def request(url: str) -> Any:
-        parts = urllib.parse.urlsplit(url)
-        if (
-            parts.scheme != "https"
-            or parts.hostname != "api.github.com"
-            or parts.port not in {None, 443}
-            or parts.username is not None
-            or parts.password is not None
-        ):
-            raise PacketError("packet_untrusted_source", "the GitHub API request is not on the fixed API origin")
-        headers = {
-            "Accept": "application/vnd.github+json",
-            "User-Agent": "bundlebees-review-packet/1",
-            "X-GitHub-Api-Version": "2022-11-28",
-        }
-        credential = _coordinator_credential()
-        if credential:
-            headers["Author" + "ization"] = "Bearer " + credential
-        req = urllib.request.Request(url, headers=headers, method="GET")
-        opener = urllib.request.build_opener(_NoRedirect())
-        try:
-            with opener.open(req, timeout=30) as response:
-                if response.status != 200:
-                    raise PacketError("packet_fetch", "the GitHub API returned a non-200 response")
-                raw = response.read(_MAX_HTTP_BYTES + 1)
-        except PacketError:
-            raise
-        except (OSError, urllib.error.URLError) as exc:
-            raise PacketError("packet_fetch", "the GitHub API request failed", "Check network access and retry.") from exc
-        if len(raw) > _MAX_HTTP_BYTES:
-            raise PacketError("packet_fetch", "the GitHub API response is too large")
-        try:
-            return json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError, RecursionError) as exc:
-            raise PacketError("packet_fetch", "the GitHub API returned invalid JSON") from exc
+        _validate_api_url(url)
+        req = urllib.request.Request(url, headers=_api_headers(), method="GET")
+        return _decode_api_response(_read_api_response(req))
 
     return request
 
@@ -270,12 +297,15 @@ def _api_path(repo: str, suffix: str) -> str:
     return f"{_API_ROOT}/repos/{urllib.parse.quote(owner, safe='')}/{urllib.parse.quote(name, safe='')}{suffix}"
 
 
-def _checkout(repo: str, number: int, pr: Mapping[str, Any], destination: Path, worktree: str | Path | None) -> None:
-    remote = f"https://github.com/{repo}.git"
+def _clone_repository(remote: str, worktree: str | Path | None, destination: Path) -> None:
     source = str(worktree) if worktree else remote
+    command = ["git", "clone", "--quiet", "--no-checkout"]
+    if worktree:
+        command.extend(["--no-local", "-c", "transfer.fsckObjects=true"])
+    command.extend([source, str(destination)])
     try:
         proc = subprocess.run(
-            ["git", "clone", "--quiet", "--no-checkout", source, str(destination)],
+            command,
             check=False,
             capture_output=True,
             text=True,
@@ -287,6 +317,14 @@ def _checkout(repo: str, number: int, pr: Mapping[str, Any], destination: Path, 
     if proc.returncode != 0:
         raise PacketError("packet_checkout", "the canonical repository could not be cloned")
 
+
+def _verify_clone(destination: Path) -> None:
+    proc = _git(destination, "fsck", "--full", "--strict", check=False)
+    if proc.returncode != 0:
+        raise PacketError("packet_checkout", "the cloned repository failed an integrity check")
+
+
+def _checkout_revisions(pr: Mapping[str, Any]) -> tuple[str, str, str]:
     base = pr.get("base") if isinstance(pr.get("base"), Mapping) else {}
     head = pr.get("head") if isinstance(pr.get("head"), Mapping) else {}
     base_ref = str(base.get("ref") or "")
@@ -294,7 +332,10 @@ def _checkout(repo: str, number: int, pr: Mapping[str, Any], destination: Path, 
     head_sha = str(head.get("sha") or "")
     if not base_ref or base_ref.startswith("-") or not _SHA_RE.fullmatch(base_sha) or not _SHA_RE.fullmatch(head_sha):
         raise PacketError("packet_incomplete", "the pull request lacks a valid base or head revision")
-    base_ref = base_ref.removeprefix("refs/heads/")
+    return base_ref.removeprefix("refs/heads/"), base_sha, head_sha
+
+
+def _fetch_checkout(destination: Path, number: int, remote: str, base_ref: str, base_sha: str, head_sha: str) -> None:
     _git(destination, "fetch", "--quiet", "--no-tags", remote, f"refs/heads/{base_ref}:refs/remotes/origin/{base_ref}", timeout=300)
     _git(destination, "fetch", "--quiet", "--no-tags", remote, f"refs/pull/{number}/head:refs/remotes/origin/pr/{number}", timeout=300)
     actual_base = _git(destination, "rev-parse", f"refs/remotes/origin/{base_ref}").stdout.strip()
@@ -309,6 +350,14 @@ def _checkout(repo: str, number: int, pr: Mapping[str, Any], destination: Path, 
     _git(destination, "checkout", "--quiet", "--detach", head_sha)
     if not head_matches(destination, head_sha):
         raise PacketError("packet_head_mismatch", "the staged checkout is not at the API-reported head")
+
+
+def _checkout(repo: str, number: int, pr: Mapping[str, Any], destination: Path, worktree: str | Path | None) -> None:
+    remote = f"https://github.com/{repo}.git"
+    _clone_repository(remote, worktree, destination)
+    _verify_clone(destination)
+    base_ref, base_sha, head_sha = _checkout_revisions(pr)
+    _fetch_checkout(destination, number, remote, base_ref, base_sha, head_sha)
 
 
 def _git_text(repo: Path, revision: str, path: str, required: bool = False) -> str | None:
@@ -408,30 +457,117 @@ def _has_commit_reference(value: Any, head_sha: str) -> bool:
     return value == head_sha
 
 
-def _verify_records(state_dir: str | Path | None, repo: Path, head_sha: str, base_sha: str) -> dict[str, Any]:
+def _verify_root(state_dir: str | Path | None) -> Path | None:
     if state_dir is None:
-        return {}
+        return None
     root = Path(state_dir) / "verify-results"
     if not root.is_dir():
-        return {}
-    records: dict[str, Any] = {}
+        return None
+    return root
+
+
+def _verify_paths(root: Path):
     for path in sorted(root.glob("*.json")):
         if path.is_symlink() or not path.is_file() or path.stat().st_size > _MAX_RECORD_BYTES:
             continue
-        try:
-            value = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, ValueError, RecursionError) as exc:
-            raise PacketError("packet_incomplete", f"verify record is unreadable: {path.name}") from exc
-        commit = value.get("sha") if isinstance(value, Mapping) else None
-        if not isinstance(commit, str) or not _SHA_RE.fullmatch(commit):
-            evidence = value.get("evidence") if isinstance(value, Mapping) else None
-            commit = evidence.get("sha") if isinstance(evidence, Mapping) else None
-        related = _has_commit_reference(value, head_sha)
-        if not related and isinstance(commit, str) and _SHA_RE.fullmatch(commit) and commit != base_sha:
-            related = _git(repo, "merge-base", "--is-ancestor", commit, head_sha, check=False).returncode == 0
-        if related:
+        yield path
+
+
+def _read_verify_record(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError) as exc:
+        raise PacketError("packet_incomplete", f"verify record is unreadable: {path.name}") from exc
+
+
+def _record_commit(value: Any) -> Any:
+    commit = value.get("sha") if isinstance(value, Mapping) else None
+    if not isinstance(commit, str) or not _SHA_RE.fullmatch(commit):
+        evidence = value.get("evidence") if isinstance(value, Mapping) else None
+        commit = evidence.get("sha") if isinstance(evidence, Mapping) else None
+    return commit
+
+
+def _record_is_related(value: Any, commit: Any, repo: Path, head_sha: str, base_sha: str) -> bool:
+    related = _has_commit_reference(value, head_sha)
+    if not related and isinstance(commit, str) and _SHA_RE.fullmatch(commit) and commit != base_sha:
+        related = _git(repo, "merge-base", "--is-ancestor", commit, head_sha, check=False).returncode == 0
+    return related
+
+
+def _verify_records(state_dir: str | Path | None, repo: Path, head_sha: str, base_sha: str) -> dict[str, Any]:
+    root = _verify_root(state_dir)
+    if root is None:
+        return {}
+    records: dict[str, Any] = {}
+    for path in _verify_paths(root):
+        value = _read_verify_record(path)
+        commit = _record_commit(value)
+        if _record_is_related(value, commit, repo, head_sha, base_sha):
             records[path.name] = value
     return records
+
+
+def _stage_pull_request(request: Callable[[str], Any], repo: str, number: int) -> Mapping[str, Any]:
+    pr = request(_api_path(repo, f"/pulls/{number}"))
+    if not isinstance(pr, Mapping):
+        raise PacketError("packet_fetch", "the pull-request API response has an invalid shape")
+    return pr
+
+
+def _stage_revisions(pr: Mapping[str, Any]) -> tuple[Mapping[str, Any], str, str]:
+    base = pr.get("base") if isinstance(pr.get("base"), Mapping) else {}
+    head = pr.get("head") if isinstance(pr.get("head"), Mapping) else {}
+    base_sha = str(base.get("sha") or "")
+    head_sha = str(head.get("sha") or "")
+    if not _SHA_RE.fullmatch(base_sha) or not _SHA_RE.fullmatch(head_sha):
+        raise PacketError("packet_incomplete", "the pull request lacks a full base or head SHA")
+    return base, base_sha, head_sha
+
+
+def _stage_metadata(
+    pr: Mapping[str, Any],
+    repo: str,
+    number: int,
+    base: Mapping[str, Any],
+    base_sha: str,
+    head_sha: str,
+    files: Sequence[Any],
+    gate_class: str,
+    tier: str,
+    author_model_family: str,
+) -> dict[str, Any]:
+    return {
+        "repo": repo,
+        "pr": number,
+        "title": str(pr.get("title") or ""),
+        "body": str(pr.get("body") or ""),
+        "base_ref": str(base.get("ref") or ""),
+        "base_sha": base_sha,
+        "head_sha": head_sha,
+        "author": str((pr.get("user") or {}).get("login") or "unknown"),
+        "author_model_family": author_model_family,
+        "files": [
+            {
+                "path": str(item.get("filename") or ""),
+                "status": str(item.get("status") or ""),
+            }
+            for item in files
+            if isinstance(item, Mapping)
+        ],
+        "class": gate_class,
+        "tier": tier,
+    }
+
+
+def _stage_claims(
+    claims: Sequence[str], repo: str, number: int, head_sha: str, gate_class: str, tier: str
+) -> list[str]:
+    return list(claims) or [
+        f"The checkout, base revision, and PR metadata all belong to {repo}#{number} at {head_sha}.",
+        f"The trusted base-branch gate reports class={gate_class} and tier={tier}.",
+        "The verify records and related copies are the evidence needed to assess this PR.",
+    ]
 
 
 def stage_packet(
@@ -446,15 +582,8 @@ def stage_packet(
 ) -> Path:
     repo, number = _parse_address(address)
     request = http or coordinator_http()
-    pr = request(_api_path(repo, f"/pulls/{number}"))
-    if not isinstance(pr, Mapping):
-        raise PacketError("packet_fetch", "the pull-request API response has an invalid shape")
-    base = pr.get("base") if isinstance(pr.get("base"), Mapping) else {}
-    head = pr.get("head") if isinstance(pr.get("head"), Mapping) else {}
-    base_sha = str(base.get("sha") or "")
-    head_sha = str(head.get("sha") or "")
-    if not _SHA_RE.fullmatch(base_sha) or not _SHA_RE.fullmatch(head_sha):
-        raise PacketError("packet_incomplete", "the pull request lacks a full base or head SHA")
+    pr = _stage_pull_request(request, repo, number)
+    base, base_sha, head_sha = _stage_revisions(pr)
     files = _paged(request, _api_path(repo, f"/pulls/{number}/files"))
     checks = _paged(request, _api_path(repo, f"/commits/{head_sha}/check-runs"), "check_runs")
     reviews = _paged(request, _api_path(repo, f"/pulls/{number}/reviews"))
@@ -464,32 +593,10 @@ def stage_packet(
         checkout = workspace / "checkout"
         _checkout(repo, number, pr, checkout, worktree)
         gate_class, tier = _gate(checkout, number, pr, workspace)
-        packet = {
-            "repo": repo,
-            "pr": number,
-            "title": str(pr.get("title") or ""),
-            "body": str(pr.get("body") or ""),
-            "base_ref": str(base.get("ref") or ""),
-            "base_sha": base_sha,
-            "head_sha": head_sha,
-            "author": str((pr.get("user") or {}).get("login") or "unknown"),
-            "author_model_family": author_model_family,
-            "files": [
-                {
-                    "path": str(item.get("filename") or ""),
-                    "status": str(item.get("status") or ""),
-                }
-                for item in files
-                if isinstance(item, Mapping)
-            ],
-            "class": gate_class,
-            "tier": tier,
-        }
-        claim_items = list(claims) or [
-            f"The checkout, base revision, and PR metadata all belong to {repo}#{number} at {head_sha}.",
-            f"The trusted base-branch gate reports class={gate_class} and tier={tier}.",
-            "The verify records and related copies are the evidence needed to assess this PR.",
-        ]
+        packet = _stage_metadata(
+            pr, repo, number, base, base_sha, head_sha, files, gate_class, tier, author_model_family
+        )
+        claim_items = _stage_claims(claims, repo, number, head_sha, gate_class, tier)
         sources = {
             "packet": packet,
             "checks": checks,
