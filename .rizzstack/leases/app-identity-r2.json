@@ -1,0 +1,38 @@
+{
+  "branch": "feat/app-identity-r2",
+  "contract_id": "app-identity-r2",
+  "contract_sha256": "6e3061084599b23309b2545f405f5bf63220ecd096582f98b34ca8cf7b60248c",
+  "derived_from": {
+    "approved_at": "2026-11-29T17:01:30Z",
+    "approved_by": "approved: 6e306108 (app-identity-r2, tests-only RED 381a0757; full 6e3061084599b23309b2545f405f5bf63220ecd096582f98b34ca8cf7b60248c), 2026-11-29",
+    "contract": ".rizzstack/contracts/6e3061084599b23309b2545f405f5bf63220ecd096582f98b34ca8cf7b60248c.json"
+  },
+  "id": "app-identity-r2",
+  "lease_version": "rizzstack.lease/1",
+  "review": {
+    "approved_at": "2026-11-29T17:01:30Z",
+    "approved_by": "approved: 6e306108 (app-identity-r2, tests-only RED 381a0757; full 6e3061084599b23309b2545f405f5bf63220ecd096582f98b34ca8cf7b60248c), 2026-11-29",
+    "note": "contract_sha256 names the approved frozen contract; scope and source_rev are its verbatim scope",
+    "status": "frozen"
+  },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/app_auth.py",
+      "bundlebees_plugin/settings.py",
+      "plugin.yaml"
+    ],
+    "prohibited": [
+      "tests/test_app_auth.py",
+      "CHANGELOG.md",
+      ".rizzstack/**"
+    ],
+    "read_only": [
+      "bundlebees_plugin/cli.py"
+    ],
+    "test_files": [
+      "tests/test_app_auth.py"
+    ]
+  },
+  "slice": "app-identity-r2",
+  "source_rev": "381a0757999ac555e4af76d302ccd5dcb6c31915"
+}
