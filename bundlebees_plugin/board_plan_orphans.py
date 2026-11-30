@@ -220,18 +220,15 @@ def _new_orphans_wave(waves: list[Any]) -> dict[str, Any]:
     return {"wave": highest + 1, "name": "orphans", "status": "open", "slices": []}
 
 
-def fold_orphans(
-    plan: Any, orphans: Any, *, repo: str = ""
-) -> tuple[dict[str, Any], list[str]]:
-    """Deep-copy the plan and append one planned slice per unreferenced orphan."""
-
-    references = plan_references(plan)
-    folded_plan = copy.deepcopy(dict(plan))
+def _folded_waves(folded_plan: dict[str, Any]) -> list[Any]:
     waves = folded_plan.get("waves")
     if waves is None:
         waves = []
         folded_plan["waves"] = waves
+    return waves
 
+
+def _orphans_target(waves: list[Any]) -> Any:
     target = next(
         (
             wave
@@ -243,23 +240,47 @@ def fold_orphans(
     if target is None:
         target = _new_orphans_wave(waves)
         waves.append(target)
+    return target
+
+
+def _orphans_slices(target: Any) -> list[Any]:
     slices = target.get("slices")
     if not isinstance(slices, list):
         slices = []
         target["slices"] = slices
+    return slices
+
+
+def _foldable_orphan(raw: Any, references: set[str]) -> Mapping[str, Any] | None:
+    orphan = _mapping(raw)
+    if orphan is None:
+        return None
+    card_id = orphan.get("id")
+    if not isinstance(card_id, str) or not card_id:
+        return None
+    if orphan.get("card_only") is True or card_only(orphan):
+        return None
+    if card_id in references:
+        return None
+    return orphan
+
+
+def fold_orphans(
+    plan: Any, orphans: Any, *, repo: str = ""
+) -> tuple[dict[str, Any], list[str]]:
+    """Deep-copy the plan and append one planned slice per unreferenced orphan."""
+
+    references = plan_references(plan)
+    folded_plan = copy.deepcopy(dict(plan))
+    waves = _folded_waves(folded_plan)
+    slices = _orphans_slices(_orphans_target(waves))
 
     folded: list[str] = []
     for raw in orphans or []:
-        orphan = _mapping(raw)
+        orphan = _foldable_orphan(raw, references)
         if orphan is None:
             continue
-        card_id = orphan.get("id")
-        if not isinstance(card_id, str) or not card_id:
-            continue
-        if orphan.get("card_only") is True or card_only(orphan):
-            continue
-        if card_id in references:
-            continue
+        card_id = orphan["id"]
         title = orphan.get("title")
         slices.append(
             {
@@ -310,6 +331,17 @@ def _write_plan(path: Path, plan: Mapping[str, Any]) -> None:
         raise
 
 
+def _board_payload(
+    board_reader: Callable[[], Any] | None, board: Any
+) -> Any:
+    if board_reader is not None:
+        try:
+            return board_reader()
+        except Exception:
+            return None
+    return board
+
+
 def check(
     plan_path: Any,
     *,
@@ -332,15 +364,7 @@ def check(
     except BoardPlanError:
         return _result(REASON_PLAN_INVALID)
 
-    if board_reader is not None:
-        try:
-            payload = board_reader()
-        except Exception:
-            return _result(REASON_BOARD_UNREADABLE)
-    elif board is not None:
-        payload = board
-    else:
-        return _result(REASON_BOARD_UNREADABLE)
+    payload = _board_payload(board_reader, board)
 
     try:
         cards = parse_board_cards(payload)
