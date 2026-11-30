@@ -9,8 +9,11 @@ node id instead of a single collection error.
 
 from __future__ import annotations
 
+import inspect
 import json
+import os
 import re
+import subprocess
 from pathlib import Path
 
 FIXTURES = Path(__file__).with_name("fixtures") / "board_plan_orphans"
@@ -492,3 +495,213 @@ def test_every_fixture_value_is_scrubbed():
     for card in _board()["tasks"]:
         body = card.get("body")
         assert body == BODY_FILLER or body.startswith("bundlebees-card-only:")
+
+
+# ---------------------------------------------------------------------------
+# BOARD-PLAN-SYNC-2: the default board reader, payload shapes and write truth
+# ---------------------------------------------------------------------------
+
+#: The argv the default reader must hand the kanban CLI for DEFAULT_BOARD.
+DEFAULT_BOARD_ARGV = ["hermes", "kanban", "--board", "rizzstack-t1634", "list", "--json"]
+
+
+class _Runner:
+    """A recorded kanban runner: keeps each argv and answers like subprocess.run."""
+
+    def __init__(self, stdout: str = "", returncode: int = 0) -> None:
+        self.stdout = stdout
+        self.returncode = returncode
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv):
+        self.calls.append(list(argv))
+        return subprocess.CompletedProcess(
+            args=list(argv), returncode=self.returncode, stdout=self.stdout, stderr=""
+        )
+
+
+def _check(module, plan, **kwargs):
+    """Call check() only when it accepts every keyword; say which one it lacks."""
+
+    parameters = inspect.signature(module.check).parameters
+    for name in kwargs:
+        assert name in parameters, f"check() must accept a {name} keyword"
+    return module.check(plan, **kwargs)
+
+
+def _parsed(module, payload):
+    """Parse a board payload into card ids, or record the refusal code."""
+
+    try:
+        cards = module.parse_board_cards(payload)
+    except module.BoardPlanError as exc:
+        return {"refused": exc.code}
+    return {"cards": [card["id"] for card in cards]}
+
+
+def _written(path: Path, plan):
+    """Write a plan without sorting it, so the recorded key order survives."""
+
+    path.write_text(json.dumps(plan, indent=2), encoding="utf-8")
+    return path
+
+
+# --- the default reader: check() with no board_reader ----------------------
+
+
+def test_check_without_a_board_reader_reads_the_default_board_through_the_runner(tmp_path):
+    module = _module()
+    plan = _written(tmp_path / "plan.json", _plan_doc())
+    assert getattr(module, "DEFAULT_BOARD", None) == "rizzstack-t1634", (
+        "the board must default to DEFAULT_BOARD"
+    )
+    runner = _Runner(stdout=json.dumps({"tasks": []}))
+    result = _check(module, plan, runner=runner)
+    assert runner.calls == [DEFAULT_BOARD_ARGV]
+    assert result["ok"] is True
+    assert result["reason"] == "ok"
+    assert result["reported"] == []
+
+
+def test_the_default_board_reader_reads_the_board_named_by_the_caller(tmp_path):
+    module = _module()
+    plan = _written(tmp_path / "plan.json", _plan_doc())
+    runner = _Runner(stdout=json.dumps({"tasks": []}))
+    _check(module, plan, board="other-board", runner=runner)
+    assert runner.calls == [
+        ["hermes", "kanban", "--board", "other-board", "list", "--json"]
+    ]
+
+
+def test_read_board_decodes_the_kanban_payload():
+    module = _module()
+    assert callable(getattr(module, "read_board", None)), "the module must expose read_board"
+    runner = _Runner(stdout=json.dumps({"tasks": [{"id": "t_one"}]}))
+    assert module.read_board(runner=runner) == {"tasks": [{"id": "t_one"}]}
+    assert runner.calls == [DEFAULT_BOARD_ARGV]
+
+
+def test_an_explicit_board_reader_wins_over_the_default_reader(tmp_path):
+    module = _module()
+    plan = _written(tmp_path / "plan.json", _plan_doc())
+    runner = _Runner(stdout=json.dumps({"tasks": []}))
+    result = _check(module, plan, board_reader=_board, runner=runner)
+    assert runner.calls == []
+    assert result["reported"] == WA_IDS
+
+
+def test_a_runner_that_raises_is_board_unreadable(tmp_path):
+    module = _module()
+    plan = _written(tmp_path / "plan.json", _plan_doc())
+
+    def boom(argv):
+        raise OSError("the hermes CLI is missing")
+
+    result = _check(module, plan, runner=boom)
+    assert result["ok"] is False
+    assert result["reason"] == "board_unreadable"
+    assert result["reported"] == []
+
+
+def test_a_runner_that_exits_non_zero_is_board_unreadable(tmp_path):
+    module = _module()
+    plan = _written(tmp_path / "plan.json", _plan_doc())
+    runner = _Runner(stdout=json.dumps({"tasks": []}), returncode=2)
+    result = _check(module, plan, runner=runner)
+    assert result["ok"] is False
+    assert result["reason"] == "board_unreadable"
+    assert result["reported"] == []
+
+
+def test_a_runner_that_returns_non_json_is_board_unreadable(tmp_path):
+    module = _module()
+    plan = _written(tmp_path / "plan.json", _plan_doc())
+    runner = _Runner(stdout="kanban: no such board")
+    result = _check(module, plan, runner=runner)
+    assert result["ok"] is False
+    assert result["reason"] == "board_unreadable"
+    assert result["folded"] == []
+
+
+# --- board payload shapes --------------------------------------------------
+
+
+def test_parse_board_cards_accepts_a_bare_list_of_cards():
+    module = _module()
+    assert _parsed(module, [_card("t_one"), _card("t_two", "todo")]) == {
+        "cards": ["t_one", "t_two"]
+    }
+
+
+def test_parse_board_cards_accepts_a_mapping_under_tasks_cards_items_or_data():
+    module = _module()
+    for key in ("tasks", "cards", "items", "data"):
+        assert _parsed(module, {key: [_card("t_key")]}) == {"cards": ["t_key"]}, key
+
+
+def test_parse_board_cards_refuses_a_payload_that_is_not_a_card_container():
+    module = _module()
+    assert _parsed(module, "a string") == {"refused": "board_unreadable"}
+    assert _parsed(module, 17) == {"refused": "board_unreadable"}
+    assert _parsed(module, {"unrelated": []}) == {"refused": "board_unreadable"}
+    assert _parsed(module, ["not an object"]) == {"refused": "board_unreadable"}
+
+
+# --- folding keeps the plan file's mode and key order ----------------------
+
+
+def test_folding_keeps_a_0644_plan_file_mode(tmp_path):
+    module = _module()
+    path = _written(tmp_path / "plan.json", _plan())
+    os.chmod(path, 0o644)
+    result = module.check(path, board_reader=_board, fold=True)
+    assert result["folded"] == WA_IDS
+    assert path.stat().st_mode & 0o777 == 0o644
+
+
+def test_folding_keeps_a_0600_plan_file_mode(tmp_path):
+    module = _module()
+    path = _written(tmp_path / "plan.json", _plan())
+    os.chmod(path, 0o600)
+    result = module.check(path, board_reader=_board, fold=True)
+    assert result["folded"] == WA_IDS
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
+def test_folding_preserves_the_plans_key_order(tmp_path):
+    module = _module()
+    plan = {
+        "schema": "rizzstack.feature-batch/1",
+        "batch": "recorded-batch",
+        "objective": "recorded objective scrubbed",
+        "waves": [{"wave": 1, "name": "wave 1", "status": "closed", "slices": []}],
+    }
+    path = _written(tmp_path / "plan.json", plan)
+    board = _payload(_card("t_new00001"))
+    result = module.check(path, board_reader=lambda: board, fold=True)
+    assert result["folded"] == ["t_new00001"]
+    after = _load(path)
+    assert list(after) == ["schema", "batch", "objective", "waves"]
+    assert list(after["waves"][0]) == ["wave", "name", "status", "slices"]
+
+
+# --- status normalisation: hyphens become underscores ----------------------
+
+
+def test_normalise_status_maps_hyphens_to_underscores():
+    module = _module()
+    normalise = getattr(module, "normalise_status", None)
+    assert callable(normalise), "the module must expose normalise_status"
+    recorded = next(wave["status"] for wave in _plan()["waves"] if "-" in wave["status"])
+    assert recorded == "in-progress"
+    assert normalise(recorded) == "in_progress"
+    assert normalise(" In-Progress ") == "in_progress"
+    assert normalise("READY") == "ready"
+
+
+def test_a_reported_orphan_carries_the_normalised_status():
+    module = _module()
+    cards = module.parse_board_cards(_payload(_card("t_hyphen", "in-progress")))
+    orphans = module.find_orphans(cards, _plan_doc())
+    assert [item["status"] for item in orphans] == ["in_progress"]
+
