@@ -1,0 +1,276 @@
+{
+ "acceptance_criteria": [
+  {
+   "id": "AC-001",
+   "statement": "Point 1, reporting: given a board payload and a plan document, parse the cards and flatten every slice; a card is actionable when its normalised status is not one of done, cancelled, canceled, archive, archived, completed. A card is referenced when any slice's id or board_card equals the card id (a slice id equal to the card id counts, as does an explicit board_card reference; prose in a card body that names a slice does not count). Report every actionable, unreferenced card sorted by id; never report a card the card-only marker keeps out (AC-002). Against the recorded, scrubbed board snapshot the report is exactly the seven WA cards t_wa000001..t_wa000007; the two referenced cards, the done/cancelled/archived cards and the card-only card are not reported; a card with an unknown non-terminal status is still reported.",
+   "tests": [
+    "tests/test_board_plan_orphans.py::test_the_recorded_board_snapshot_reports_exactly_the_seven_wave_a_cards",
+    "tests/test_board_plan_orphans.py::test_a_slice_board_card_reference_keeps_its_card_out_of_the_report",
+    "tests/test_board_plan_orphans.py::test_a_slice_whose_id_is_the_card_id_references_the_card",
+    "tests/test_board_plan_orphans.py::test_done_cards_are_not_actionable",
+    "tests/test_board_plan_orphans.py::test_cancelled_and_archived_cards_are_not_actionable",
+    "tests/test_board_plan_orphans.py::test_a_card_with_a_status_outside_the_terminal_set_is_reported",
+    "tests/test_board_plan_orphans.py::test_a_body_that_names_a_slice_does_not_reference_the_card"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-002",
+   "statement": "Point 2, card-only: a card carries the marker when one of its body lines, stripped, equals bundlebees-card-only or starts with bundlebees-card-only: (or the marker followed by a space); a mention inside another line does not count. A marked card is never reported and never folded - even with folding enabled the plan is unchanged.",
+   "tests": [
+    "tests/test_board_plan_orphans.py::test_a_card_only_marker_line_keeps_the_card_out_of_the_report",
+    "tests/test_board_plan_orphans.py::test_the_card_only_marker_must_be_its_own_marker_line",
+    "tests/test_board_plan_orphans.py::test_the_recorded_card_only_card_is_not_reported",
+    "tests/test_board_plan_orphans.py::test_a_card_only_card_is_never_folded"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-003",
+   "statement": "Point 3, flatten: flatten_plan_slices returns every slice mapping from the plan's top-level slices list (when present) and from every waves[*].slices list, waves in order and the top-level list last; a wave without slices contributes nothing. A plan that is not a mapping, or whose waves or slices is not a list, is refused as BoardPlanError(code='plan_invalid'). plan_references collects every non-empty string slice id and board_card.",
+   "tests": [
+    "tests/test_board_plan_orphans.py::test_flatten_plan_slices_reads_every_wave_and_the_top_level_list",
+    "tests/test_board_plan_orphans.py::test_flatten_plan_slices_refuses_a_plan_that_is_not_an_object",
+    "tests/test_board_plan_orphans.py::test_flatten_plan_slices_refuses_waves_that_are_not_a_list",
+    "tests/test_board_plan_orphans.py::test_plan_references_collects_slice_ids_and_board_cards"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-004",
+   "statement": "Point 4, fold: fold_orphans deep-copies the plan, reuses the wave named orphans (creating {wave: <max+1>, name: 'orphans', status: 'open', slices: []} when absent) and appends one slice per orphan whose id is not already referenced: {id: <card id>, board_card: <card id>, title: <card title>, status: 'planned', repo: <repo argument>, note: <fold provenance>}. It returns the new plan and the folded ids; folding an id already referenced anywhere is a no-op; folding the same orphans twice folds nothing the second time and adds no duplicate slice. check(fold=True) writes the plan atomically (temp file in the same directory, os.replace), and a second check against the same board reports zero.",
+   "tests": [
+    "tests/test_board_plan_orphans.py::test_folding_appends_one_planned_slice_per_orphan_under_the_orphans_wave",
+    "tests/test_board_plan_orphans.py::test_folding_distinct_orphans_reuses_an_existing_orphans_wave",
+    "tests/test_board_plan_orphans.py::test_folding_the_same_orphans_again_is_a_no_op",
+    "tests/test_board_plan_orphans.py::test_a_second_check_after_folding_reports_zero",
+    "tests/test_board_plan_orphans.py::test_folding_an_already_present_card_creates_no_duplicate_slice"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-005",
+   "statement": "Point 5, beat path: check(plan_path, *, board_reader=None, fold=False, board=..., repo=..., now=None) is the function the beat calls each tick. It returns a structured result carrying schema, ok, reason, reported (ids found this run) and folded (ids written this run); reason is one of ok, orphans_reported, orphans_folded, board_unreadable, plan_unreadable, plan_invalid, plan_unwritable, and ok is true only for the first three. An unreadable board (the reader raises, or the payload carries no task list) and an unreadable plan are reasons, never exceptions. beat.DUTY_PLAN_ORPHANS = 'board_plan_orphans'; beat.beat(..., plan_path=None, board_reader=None) runs the check with fold=True when plan_path is given and records the duty as {status, reason, reported, folded}; a failing check is a duty error and the beat status partial; without plan_path the duties are unchanged.",
+   "tests": [
+    "tests/test_board_plan_orphans.py::test_check_returns_reported_folded_and_reason",
+    "tests/test_board_plan_orphans.py::test_check_reports_a_clean_plan_as_ok",
+    "tests/test_board_plan_orphans.py::test_an_unreadable_board_is_a_reason_not_an_exception",
+    "tests/test_board_plan_orphans.py::test_a_board_payload_without_a_task_list_is_unreadable",
+    "tests/test_board_plan_orphans.py::test_an_unreadable_plan_is_a_reason_not_an_exception",
+    "tests/test_board_plan_orphans.py::test_the_beat_runs_the_plan_orphan_duty",
+    "tests/test_board_plan_orphans.py::test_the_beat_reports_a_failing_check_as_a_duty_error_not_a_crash"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-006",
+   "regression": true,
+   "statement": "Regression: the existing beat without a plan path still reports only its current duties and status ok, and the two recorded fixtures keep the board task-list and plan waves shapes with every value scrubbed (no URLs, node ids, emails, author/login keys or card bodies; body values are the fixed filler or the card-only marker).",
+   "tests": [
+    "tests/test_board_plan_orphans.py::test_the_beat_without_a_plan_path_keeps_its_existing_duties",
+    "tests/test_board_plan_orphans.py::test_the_recorded_board_fixture_keeps_the_task_list_shape",
+    "tests/test_board_plan_orphans.py::test_the_recorded_plan_fixture_keeps_the_waves_shape",
+    "tests/test_board_plan_orphans.py::test_every_fixture_value_is_scrubbed"
+   ],
+   "verification": "test"
+  }
+ ],
+ "assumptions": [
+  "The board payload is the public `hermes kanban --board rizzstack-t1634 list --json` shape ({'tasks': [...]}) and a card id is the board's own task id (t_<hex>); card bodies are free text, which is why the card-only marker is a body line.",
+  "plan.json is the recorded rizzstack.feature-batch/1 shape: waves[] with slices[], each slice optionally carrying board_card; the recorded plan carries board_card on a minority of slices, so the check treats both a slice id and a board_card as a structural reference.",
+  "The fast lane is a host-local Hermes cron prompt, not repo code: the repo hook is beat.beat(plan_path=...), which the coordinator wires into the beat it runs each tick; the cron job id stays host-local and is not part of this contract.",
+  "The caller owns plan.json backups; folding is additive, atomic and idempotent, and the check never deletes or rewrites an existing slice.",
+  "The recorded snapshot is from the 2026-11-25 wave-A incident with every value scrubbed: the seven WA cards are done on today's live board, so a live run now reports zero (the acceptance's 'zero after' shape); the fixture freezes the before-folding state."
+ ],
+ "authorization": {
+  "human_gates": [
+   "merge",
+   "tag",
+   "release",
+   "deploy",
+   "publish"
+  ],
+  "not_authorized": [
+   "merge",
+   "tag",
+   "release",
+   "deploy",
+   "publish",
+   "restart",
+   "force-push",
+   "branch deletion",
+   "editing tests other than the RED test file and its fixtures listed in scope.test_files",
+   "writing under .rizzstack/**",
+   "changing .github/**, the gate, the ruleset or the cron wiring",
+   "creating, moving, approving or dispatching board cards"
+  ]
+ },
+ "contract_version": "acdd/1",
+ "dependencies": [],
+ "evidence_required": [
+  "red",
+  "green",
+  "review",
+  "security"
+ ],
+ "id": "board-plan-sync",
+ "interfaces": [
+  {
+   "change": "add",
+   "kind": "module",
+   "name": "bundlebees_plugin.board_plan_orphans",
+   "notes": "new module, schema rizzstack.board-plan-orphans/1; pure helpers plus the beat-callable check()"
+  },
+  {
+   "change": "add",
+   "kind": "class",
+   "name": "BoardPlanError",
+   "notes": "code is board_unreadable, plan_invalid, plan_unreadable or plan_unwritable; message and fix, scrubbed"
+  },
+  {
+   "change": "add",
+   "kind": "function",
+   "name": "parse_board_cards",
+   "notes": "accepts a list or a mapping with tasks/cards/items/data; drops non-mapping and id-less entries; normalises status (lowercase, hyphen to underscore) and sets card_only from the body marker"
+  },
+  {
+   "change": "add",
+   "kind": "function",
+   "name": "card_only",
+   "notes": "True when a stripped body line equals the marker or starts with 'marker:'/'marker '"
+  },
+  {
+   "change": "add",
+   "kind": "function",
+   "name": "flatten_plan_slices",
+   "notes": "top-level slices plus waves[*].slices, waves first; non-mapping plan or non-list waves/slices raises plan_invalid"
+  },
+  {
+   "change": "add",
+   "kind": "function",
+   "name": "plan_references",
+   "notes": "set of every non-empty string slice id and board_card"
+  },
+  {
+   "change": "add",
+   "kind": "function",
+   "name": "find_orphans",
+   "notes": "actionable, unreferenced, not card-only cards sorted by id; returns normalised card dicts"
+  },
+  {
+   "change": "add",
+   "kind": "function",
+   "name": "fold_orphans",
+   "notes": "(plan, orphans, *, repo='') -> (new plan, folded ids); deep-copies, reuses/creates the orphans wave, never duplicates a referenced id"
+  },
+  {
+   "change": "add",
+   "kind": "function",
+   "name": "check",
+   "notes": "the beat-callable function; result {schema, ok, reason, board, plan, at, reported, folded}; never raises for an unreadable board or plan"
+  },
+  {
+   "change": "add",
+   "kind": "function",
+   "name": "read_board",
+   "notes": "default board reader: hermes kanban --board <board> list --json, JSON-decoded; DEFAULT_BOARD is rizzstack-t1634"
+  },
+  {
+   "change": "modify",
+   "kind": "function",
+   "name": "beat.beat",
+   "notes": "new optional plan_path and board_reader keywords; when plan_path is given the beat runs board_plan_orphans.check(fold=True) and records the board_plan_orphans duty; no plan path leaves the duties unchanged"
+  },
+  {
+   "change": "add",
+   "kind": "other",
+   "name": "beat.DUTY_PLAN_ORPHANS",
+   "notes": "the duty key board_plan_orphans in the beat report"
+  },
+  {
+   "change": "modify",
+   "kind": "file",
+   "name": "docs/heartbeat-lanes.md",
+   "notes": "record the orphan duty in the fast lane's duties, after the owner-decision fold"
+  }
+ ],
+ "notes": [
+  "RED at 828f16fd72c7eec802e09ddf14245c19ed3d246c: tests/test_board_plan_orphans.py has 30 tests; 26 fail at test level with 0 errors (the module does not exist; each test imports it lazily so the RED set is per node id, not one collection error), 4 pass as regression guards (AC-006). The RED set is exactly the 26 cited ids in AC-001..AC-005; AC-006 cites only passing ids and is regression-only because there is no failing parent: the fixture-shape and scrub guards are new files, not a split of another AC.",
+  "The board fixture is the recorded rizzstack-t1634 task-list shape with values replaced: 13 cards - 7 actionable WA orphans (t_wa000001..t_wa000007, statuses ready/ready/todo/blocked/review/running/scheduled), one card referenced by a slice id (t_idref001), one by board_card (t_ref000002), one done, one cancelled, one archived, one card-only (t_only00001). The plan fixture is the recorded waves shape with two slices that reference the two cards by id and board_card and two plan-only slices.",
+  "Design decisions stated for the implementation: module bundlebees_plugin/board_plan_orphans.py; CARD_ONLY_MARKER='bundlebees-card-only'; terminal statuses done/cancelled/canceled/archive/archived/completed; a structural reference is slice id or slice board_card; folding writes both id and board_card equal to the card id under a wave named 'orphans'; reasons ok/orphans_reported/orphans_folded/board_unreadable/plan_unreadable/plan_invalid/plan_unwritable; the beat folds when a plan path is supplied and stays untouched otherwise.",
+  "docs/heartbeat-lanes.md is assigned so the fast-lane duties name the check; the cron job itself (host-local id and prompt) is out of repo scope and untouched.",
+  "No product code, no .rizzstack change, no CI change and no push are part of this contract's RED commit; the coordinator runs `hermes bundlebees tdd red` against this contract and the implementation bee writes only scope.assigned_files."
+ ],
+ "outcome": {
+  "observable_behavior": [
+   "check() reports exactly the seven WA cards against the recorded, scrubbed board snapshot and a plan with no folds; cards referenced by a slice id or a slice board_card, done, cancelled, archived and card-only cards are not reported",
+   "a card whose body merely names a slice is still an orphan: only a structural reference (slice id or board_card) counts",
+   "the card-only marker is a body line of its own (bundlebees-card-only, optionally followed by a colon and a reason); a mention inside another line is not a marker, and a marked card is never reported or folded",
+   "folding appends one slice per orphan under a wave named orphans, each carrying id and board_card equal to the card id, status planned, the card title and the repo argument; folding an already referenced id is a no-op and a second fold of the same orphans adds nothing",
+   "after check(fold=True) writes the plan, a second check over the same board reports zero orphans and folds nothing",
+   "check() never raises for an unreadable board, an unreadable plan, a malformed plan or an unwritable plan; it returns ok=false with reason board_unreadable, plan_unreadable, plan_invalid or plan_unwritable and empty reported/folded lists as applicable",
+   "beat.beat(plan_path=..., board_reader=...) runs the check with folding on and records a board_plan_orphans duty with status, reason, reported and folded; a failing check makes the duty an error and the beat partial, not a crash",
+   "beat.beat() without a plan path reports exactly the duties it reported before this slice"
+  ],
+  "summary": "Seven wave-A cards were created directly on the rizzstack-t1634 board and stayed outside the campaign plan: the fast lane never noticed them, and the plan was read as the truth about queued work. The owner's remedy (2026-11-25T02:51Z) is mechanical, not procedural: each beat lists the board's non-done cards, flattens every plan.json slice, and reports any actionable card whose id is not referenced by a slice and that does not carry the card-only marker; when folding is enabled it appends those cards as planned slices under an orphans wave and writes the plan atomically. The check is a callable the beat runs, returns reported ids, folded ids and a reason, and reports an unreadable board or plan as a reason instead of raising. A second run over the same board reports zero and no slice is duplicated."
+ },
+ "review": {
+  "approved_at": "2026-11-29",
+  "approved_by": "approved: f4f46c3a (BOARD-PLAN-SYNC, full f4f46c3ac91291fe1e197f1cc7c11ddd032dd8405a5394aa7bd4833ccd1c141d, RED 727d8a34), 1412cb51 (LEDGER-WATCH, full 1412cb5156237b1b7292c1e61bdc16d9aeec785ed9fa619d9216954688bba777, RED 07dd9004), ed0fa7b5 (OBS-CI-RUNS-HANDOFF, full ed0fa7b5ea081982025c96ef2581853f56217389abdaf2c69cbee8210f026f9f, RED 8e053de1), 2026-11-29",
+  "contract_sha256": "f4f46c3ac91291fe1e197f1cc7c11ddd032dd8405a5394aa7bd4833ccd1c141d",
+  "status": "approved"
+ },
+ "risk": {
+  "blast_radius": "a wrong fold could add a slice for a card the plan already covers, or hide an orphan; the fold only appends to an orphans wave and never edits or removes an existing slice, the plan is written atomically, and every failure is a reason the beat reports, not a crash",
+  "reasons": [
+   "writes the campaign plan.json when folding (additive, orphans wave only)",
+   "runs inside the fast-lane beat on every tick"
+  ],
+  "tier": "medium"
+ },
+ "scope": {
+  "assigned_files": [
+   "bundlebees_plugin/board_plan_orphans.py",
+   "bundlebees_plugin/beat.py",
+   "docs/heartbeat-lanes.md"
+  ],
+  "prohibited": [
+   ".github/**",
+   ".rizzstack/**",
+   "CHANGELOG.md",
+   "conftest.py",
+   "**/conftest.py",
+   "pyproject.toml"
+  ],
+  "read_only": [
+   "bundlebees_plugin/board_sync.py",
+   "bundlebees_plugin/board_stock.py",
+   "bundlebees_plugin/board_dispatch.py",
+   "bundlebees_plugin/beat_reconciliation.py",
+   "tests/test_board_sync.py",
+   "tests/test_board_stock.py",
+   "tests/test_board_dispatch.py",
+   ".github/**",
+   "conftest.py"
+  ],
+  "test_files": [
+   "tests/test_board_plan_orphans.py",
+   "tests/fixtures/board_plan_orphans/board_snapshot.json",
+   "tests/fixtures/board_plan_orphans/plan_snapshot.json"
+  ]
+ },
+ "source_rev": "727d8a34a6f0cdd29f975849e21cb5028965cb47",
+ "supersedes": [],
+ "tdd": {
+  "applicable": true
+ },
+ "title": "BOARD-PLAN-SYNC: every actionable card on rizzstack-t1634 must be referenced by a plan.json slice or carry the card-only marker; the beat reports and folds orphans each tick, idempotently and without duplicating slices",
+ "verification": {
+  "commands": [
+   "env -u PYTHONPATH python3 -m pytest -q -p no:cacheprovider tests/test_board_plan_orphans.py",
+   "env -u PYTHONPATH python3 -m pytest -q -p no:cacheprovider tests"
+  ],
+  "independent": true,
+  "integration": false
+ }
+}
