@@ -1,0 +1,52 @@
+{
+ "branch": "feat/board-plan-sync",
+ "contract_id": "board-plan-sync",
+ "contract_sha256": "f4f46c3ac91291fe1e197f1cc7c11ddd032dd8405a5394aa7bd4833ccd1c141d",
+ "derived_from": {
+  "approved_at": "2026-11-29",
+  "approved_by": "approved: f4f46c3a (BOARD-PLAN-SYNC, full f4f46c3ac91291fe1e197f1cc7c11ddd032dd8405a5394aa7bd4833ccd1c141d, RED 727d8a34), 1412cb51 (LEDGER-WATCH, full 1412cb5156237b1b7292c1e61bdc16d9aeec785ed9fa619d9216954688bba777, RED 07dd9004), ed0fa7b5 (OBS-CI-RUNS-HANDOFF, full ed0fa7b5ea081982025c96ef2581853f56217389abdaf2c69cbee8210f026f9f, RED 8e053de1), 2026-11-29",
+  "contract": ".rizzstack/contracts/f4f46c3ac91291fe1e197f1cc7c11ddd032dd8405a5394aa7bd4833ccd1c141d.json"
+ },
+ "id": "board-plan-sync",
+ "lease_version": "rizzstack.lease/1",
+ "review": {
+  "approved_at": "2026-11-29",
+  "approved_by": "approved: f4f46c3a (BOARD-PLAN-SYNC, full f4f46c3ac91291fe1e197f1cc7c11ddd032dd8405a5394aa7bd4833ccd1c141d, RED 727d8a34), 1412cb51 (LEDGER-WATCH, full 1412cb5156237b1b7292c1e61bdc16d9aeec785ed9fa619d9216954688bba777, RED 07dd9004), ed0fa7b5 (OBS-CI-RUNS-HANDOFF, full ed0fa7b5ea081982025c96ef2581853f56217389abdaf2c69cbee8210f026f9f, RED 8e053de1), 2026-11-29",
+  "note": "contract_sha256 names the approved frozen contract; scope and source_rev are its verbatim scope",
+  "status": "frozen"
+ },
+ "scope": {
+  "assigned_files": [
+   "bundlebees_plugin/board_plan_orphans.py",
+   "bundlebees_plugin/beat.py",
+   "docs/heartbeat-lanes.md"
+  ],
+  "prohibited": [
+   ".github/**",
+   ".rizzstack/**",
+   "CHANGELOG.md",
+   "conftest.py",
+   "**/conftest.py",
+   "pyproject.toml"
+  ],
+  "read_only": [
+   "bundlebees_plugin/board_sync.py",
+   "bundlebees_plugin/board_stock.py",
+   "bundlebees_plugin/board_dispatch.py",
+   "bundlebees_plugin/beat_reconciliation.py",
+   "tests/test_board_sync.py",
+   "tests/test_board_stock.py",
+   "tests/test_board_dispatch.py",
+   ".github/**",
+   "conftest.py"
+  ],
+  "test_files": [
+   "tests/test_board_plan_orphans.py",
+   "tests/fixtures/board_plan_orphans/board_snapshot.json",
+   "tests/fixtures/board_plan_orphans/plan_snapshot.json"
+  ]
+ },
+ "slice": "BOARD-PLAN-SYNC",
+ "source_rev": "727d8a34a6f0cdd29f975849e21cb5028965cb47",
+ "verify_sha": "727d8a34a6f0cdd29f975849e21cb5028965cb47"
+}

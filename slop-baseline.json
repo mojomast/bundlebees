@@ -285,6 +285,9 @@
   "tests/test_bee_landing_e2e.py": {
     "complexity": 1
   },
+  "tests/test_board_plan_orphans.py": {
+    "complexity": 1
+  },
   "tests/test_board_stock.py": {
     "complexity": 1
   },
