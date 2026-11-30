@@ -292,6 +292,56 @@ def test_folding_an_already_present_card_creates_no_duplicate_slice(tmp_path):
     assert len(matches) == 1
 
 
+def test_folding_distinct_orphans_reuses_an_existing_orphans_wave(tmp_path):
+    module = _module()
+    pre_existing = _slice("ORPHAN-PREEXISTING", "t_old000001")
+    plan = _write(
+        tmp_path / "plan.json",
+        _plan_doc(
+            _wave(1, _slice("WAVE-ONE")),
+            {"wave": 2, "name": "orphans", "status": "open", "slices": [pre_existing]},
+        ),
+    )
+    board = _payload(_card("t_new00001"), _card("t_new00002", "todo"))
+
+    first = module.check(plan, board_reader=lambda: board, fold=True, repo="bundlebees")
+    assert first["reported"] == ["t_new00001", "t_new00002"]
+    assert first["folded"] == ["t_new00001", "t_new00002"]
+
+    after = _load(plan)
+    orphans_waves = [wave for wave in after["waves"] if wave.get("name") == "orphans"]
+    assert len(orphans_waves) == 1
+    assert len(after["waves"]) == 2
+    reused = orphans_waves[0]
+    assert reused["wave"] == 2
+    assert reused["status"] == "open"
+    assert [item.get("id") for item in reused["slices"]] == [
+        "ORPHAN-PREEXISTING",
+        "t_new00001",
+        "t_new00002",
+    ]
+    assert reused["slices"][0] == pre_existing
+    for card_id in ("t_new00001", "t_new00002"):
+        item = next(slice_ for slice_ in reused["slices"] if slice_.get("id") == card_id)
+        assert item["board_card"] == card_id
+        assert item["status"] == "planned"
+        assert item["repo"] == "bundlebees"
+
+    second = module.check(plan, board_reader=lambda: board, fold=True, repo="bundlebees")
+    assert second["reported"] == []
+    assert second["folded"] == []
+
+    again = _load(plan)
+    again_waves = [wave for wave in again["waves"] if wave.get("name") == "orphans"]
+    assert len(again_waves) == 1
+    assert len(again["waves"]) == 2
+    assert [item.get("id") for item in again_waves[0]["slices"]] == [
+        "ORPHAN-PREEXISTING",
+        "t_new00001",
+        "t_new00002",
+    ]
+
+
 # ---------------------------------------------------------------------------
 # AC-005: the check is beat-callable, structured and fail-soft
 # ---------------------------------------------------------------------------
