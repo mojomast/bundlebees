@@ -1,0 +1,58 @@
+{
+ "branch": "feat/gate-authority-vendor-g1-r5",
+ "contract_id": "gate-authority-vendor-g1",
+ "contract_sha256": "7b0d488b6bfb170f1a4b0a9577434964eba19683c43f82f7a4837aa107abd9e5",
+ "derived_from": {
+  "approved_at": "2026-11-30",
+  "approved_by": "Kyle (owner) typed: approved: G1 r5 \u2014 rizzstack cb365499219263103b6acdb30951cad18d40768882615f31f3e247b7d8a89dc1 (RED b347c8a6), workflow 4c361fdab00be2da94160b264e22f90b06b0717c0252c0a9a0a3c9a07dc94489 (RED f972be93), hyvv dba68a693c789631f617039edb89686e300e64e45731bc7d5d4c29dbe40ab785 (RED 3adde60c), bundlebees 7b0d488b6bfb170f1a4b0a9577434964eba19683c43f82f7a4837aa107abd9e5 (RED efa9c16e), orbitdesktop 86cc5a34d455a75ad3120dfc73dd42d18e482ba9684cbd213281a7c67615be2c (RED a2228845), orbit-control-plane cafe22c72f49877eaff8a1c6a50c7151fd2810f5b8df0cc01ddfbd6853279ae5 (RED 642cf826), uirizz 42c6083c139a461152dc9fa4e1ebff22ac51e37bae19fbab172d90e3f7877f95 (RED e53a102f); go-ahead to open the seven G1 lease PRs, 2026-11-30",
+  "contract": ".rizzstack/contracts/7b0d488b6bfb170f1a4b0a9577434964eba19683c43f82f7a4837aa107abd9e5.json"
+ },
+ "id": "gate-authority-vendor-g1",
+ "lease_version": "rizzstack.lease/1",
+ "review": {
+  "approved_at": "2026-11-30",
+  "approved_by": "Kyle (owner) typed: approved: G1 r5 \u2014 rizzstack cb365499219263103b6acdb30951cad18d40768882615f31f3e247b7d8a89dc1 (RED b347c8a6), workflow 4c361fdab00be2da94160b264e22f90b06b0717c0252c0a9a0a3c9a07dc94489 (RED f972be93), hyvv dba68a693c789631f617039edb89686e300e64e45731bc7d5d4c29dbe40ab785 (RED 3adde60c), bundlebees 7b0d488b6bfb170f1a4b0a9577434964eba19683c43f82f7a4837aa107abd9e5 (RED efa9c16e), orbitdesktop 86cc5a34d455a75ad3120dfc73dd42d18e482ba9684cbd213281a7c67615be2c (RED a2228845), orbit-control-plane cafe22c72f49877eaff8a1c6a50c7151fd2810f5b8df0cc01ddfbd6853279ae5 (RED 642cf826), uirizz 42c6083c139a461152dc9fa4e1ebff22ac51e37bae19fbab172d90e3f7877f95 (RED e53a102f); go-ahead to open the seven G1 lease PRs, 2026-11-30",
+  "note": "contract_sha256 names the approved frozen contract; scope and source_rev are its verbatim scope",
+  "status": "frozen"
+ },
+ "scope": {
+  "assigned_files": [
+   ".github/scripts/lease_tamper.py",
+   ".github/workflows/gate-authority.yml",
+   ".github/workflows/review-rerun.yml"
+  ],
+  "prohibited": [
+   ".rizzstack/**",
+   ".github/workflows/ci.yml",
+   ".github/workflows/test.yml",
+   ".github/workflows/gitleaks.yml",
+   ".github/workflows/slop-lint.yml",
+   ".github/scripts/check_ci_gate.py",
+   ".github/scripts/owner_held.py",
+   ".github/scripts/lease_tamper_poc.py",
+   "policy/**",
+   "CHANGELOG.md",
+   "conftest.py",
+   "**/conftest.py",
+   "pyproject.toml"
+  ],
+  "read_only": [
+   "scripts/merge_lane_v5.py",
+   "tests/fixtures/review_lines.json",
+   "tests/fixtures/carry_scenarios.py",
+   ".github/scripts/gate_drill.py",
+   ".github/scripts/gate_drill.lock.json",
+   "tests/test_gate_authority.py",
+   "tests/test_ci_workflows.py",
+   "tests/ci-workflows.test.mjs"
+  ],
+  "test_files": [
+   "tests/test_gate_g1.py",
+   "tests/test_lease_tamper.py",
+   "tests/fixtures/shared_policy.sha256"
+  ]
+ },
+ "slice": "GATE-AUTHORITY-VENDOR-G1",
+ "source_rev": "efa9c16ead52a176d4a2a1b61f2a38fe4dcc2c74",
+ "verify_sha": "efa9c16ead52a176d4a2a1b61f2a38fe4dcc2c74"
+}
