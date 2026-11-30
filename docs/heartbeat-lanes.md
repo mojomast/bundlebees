@@ -29,6 +29,12 @@ It never verifies attempts, opens or merges PRs, deploys or restarts anything. W
 
 Cadence: every 30 minutes. Reconciles terminal attempts, drives the queue as a fallback, runs the merge stream (green at the exact head plus independent approval), proves deployments, and writes the beat record. It re-checks owner decisions but does not own them.
 
+## Plan-orphan duty
+
+When the beat is given a `plan_path`, it also runs the board/plan sync check. Every board card whose normalised status is not terminal (`done`, `cancelled`/`canceled`, `archive`/`archived`, `completed`) is actionable; an actionable card with no slice whose `id` or `board_card` equals the card id is an orphan. The beat folds each orphan into the wave named `orphans` (or a new final wave), one `planned` slice per card, and writes the plan atomically. A second tick reports and folds nothing.
+
+A card whose body has its own line `bundlebees-card-only`, `bundlebees-card-only: ...` or `bundlebees-card-only ...` is owner-tracked outside the plan: it is never reported and never folded. Without a `plan_path` the duty does not exist and the beat report is unchanged.
+
 ## Lanes and caps
 
 Complex, high-risk, cross-repo or failed-twice slices run on `k3.1-pro` (at most 6 running at once); docs, tests-only and low-risk slices run on the Nous lane (`nous:deepseek-v4.1-flash-1017`, then `nous:hy4-flash`); everything else uses `go:deepseek-v4.1-flash`. The launcher cap of 12 is shared with the rest of the stack; both lanes respect it and the run-level cap.

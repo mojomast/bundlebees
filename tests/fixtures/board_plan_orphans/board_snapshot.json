@@ -1,0 +1,134 @@
+{
+  "tasks": [
+    {
+      "id": "t_wa000001",
+      "title": "wave A follow-up one",
+      "status": "ready",
+      "body": "recorded card body scrubbed",
+      "assignee": null,
+      "priority": "high",
+      "created_at": "2026-11-24T22:10:00Z",
+      "project_id": null
+    },
+    {
+      "id": "t_wa000002",
+      "title": "wave A follow-up two",
+      "status": "ready",
+      "body": "recorded card body scrubbed",
+      "assignee": null,
+      "priority": "high",
+      "created_at": "2026-11-24T22:11:00Z",
+      "project_id": null
+    },
+    {
+      "id": "t_wa000003",
+      "title": "wave A follow-up three",
+      "status": "todo",
+      "body": "recorded card body scrubbed",
+      "assignee": null,
+      "priority": "medium",
+      "created_at": "2026-11-24T22:12:00Z",
+      "project_id": null
+    },
+    {
+      "id": "t_wa000004",
+      "title": "wave A follow-up four",
+      "status": "blocked",
+      "body": "recorded card body scrubbed",
+      "assignee": null,
+      "priority": "medium",
+      "created_at": "2026-11-24T22:13:00Z",
+      "project_id": null
+    },
+    {
+      "id": "t_wa000005",
+      "title": "wave A follow-up five",
+      "status": "review",
+      "body": "recorded card body scrubbed",
+      "assignee": null,
+      "priority": "low",
+      "created_at": "2026-11-24T22:14:00Z",
+      "project_id": null
+    },
+    {
+      "id": "t_wa000006",
+      "title": "wave A follow-up six",
+      "status": "running",
+      "body": "recorded card body scrubbed",
+      "assignee": null,
+      "priority": "low",
+      "created_at": "2026-11-24T22:15:00Z",
+      "project_id": null
+    },
+    {
+      "id": "t_wa000007",
+      "title": "wave A follow-up seven",
+      "status": "scheduled",
+      "body": "recorded card body scrubbed",
+      "assignee": null,
+      "priority": "low",
+      "created_at": "2026-11-24T22:16:00Z",
+      "project_id": null
+    },
+    {
+      "id": "t_idref001",
+      "title": "referenced by a slice id",
+      "status": "ready",
+      "body": "recorded card body scrubbed",
+      "assignee": null,
+      "priority": "low",
+      "created_at": "2026-11-24T22:20:00Z",
+      "project_id": null
+    },
+    {
+      "id": "t_ref000002",
+      "title": "referenced by a board card field",
+      "status": "todo",
+      "body": "recorded card body scrubbed",
+      "assignee": null,
+      "priority": "low",
+      "created_at": "2026-11-24T22:21:00Z",
+      "project_id": null
+    },
+    {
+      "id": "t_done00001",
+      "title": "already done",
+      "status": "done",
+      "body": "recorded card body scrubbed",
+      "assignee": null,
+      "priority": "low",
+      "created_at": "2026-11-24T20:00:00Z",
+      "project_id": null
+    },
+    {
+      "id": "t_canc00001",
+      "title": "cancelled by the owner",
+      "status": "cancelled",
+      "body": "recorded card body scrubbed",
+      "assignee": null,
+      "priority": "low",
+      "created_at": "2026-11-24T20:01:00Z",
+      "project_id": null
+    },
+    {
+      "id": "t_arch00001",
+      "title": "archived card",
+      "status": "archive",
+      "body": "recorded card body scrubbed",
+      "assignee": null,
+      "priority": "low",
+      "created_at": "2026-11-24T20:02:00Z",
+      "project_id": null
+    },
+    {
+      "id": "t_only00001",
+      "title": "owner tracks this outside the plan",
+      "status": "ready",
+      "body": "bundlebees-card-only: owner tracks this card outside the plan",
+      "assignee": null,
+      "priority": "low",
+      "created_at": "2026-11-24T22:30:00Z",
+      "project_id": null
+    }
+  ]
+}
