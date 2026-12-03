@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import fcntl
+import http.client
 import io
 import json
 import os
@@ -35,6 +37,7 @@ EXIT_DEGRADED = 3
 
 _MAX_HEAD_BYTES = 1 << 20
 _MARKER_NAME = "rails-tick-done.json"
+_LOCK_NAME = "rails-tick.lock"
 
 
 class _HeadRefused(Exception):
@@ -73,22 +76,9 @@ def _valid_head_url(value: str) -> bool:
     )
 
 
-def _fetch_head(url: str, timeout: float) -> tuple[str, int | None]:
-    if not _valid_head_url(url):
-        raise _ConfigRefused("not_configured")
-    request = urllib.request.Request(
-        url, headers={"Accept": "application/json"}, method="GET"
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            status = getattr(response, "status", None)
-            body = response.read(_MAX_HEAD_BYTES + 1)
-    except (urllib.error.URLError, OSError, ValueError, TimeoutError) as exc:
-        raise _HeadRefused("head_unavailable") from exc
-    if status is not None and not 200 <= int(status) < 300:
-        raise _HeadRefused("head_unavailable")
-    if len(body) > _MAX_HEAD_BYTES:
-        raise _HeadRefused("head_incomplete")
+def _head_payload(body: bytes) -> tuple[str, int | None]:
+    """Parse a head document, refusing anything that is not complete."""
+
     try:
         payload = json.loads(body.decode("utf-8"))
     except (UnicodeDecodeError, ValueError, RecursionError):
@@ -101,11 +91,38 @@ def _fetch_head(url: str, timeout: float) -> tuple[str, int | None]:
     if payload.get("complete") is not True:
         raise _HeadRefused("head_incomplete")
     remaining = payload.get("remaining")
-    if remaining is not None and (
-        isinstance(remaining, bool) or not isinstance(remaining, int)
-    ):
+    if remaining is None:
+        return head, None
+    if isinstance(remaining, bool) or not isinstance(remaining, int):
+        raise _HeadRefused("head_incomplete")
+    if remaining < 0:
         raise _HeadRefused("head_incomplete")
     return head, remaining
+
+
+def _fetch_head(url: str, timeout: float) -> tuple[str, int | None]:
+    if not _valid_head_url(url):
+        raise _ConfigRefused("not_configured")
+    request = urllib.request.Request(
+        url, headers={"Accept": "application/json"}, method="GET"
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            status = getattr(response, "status", None)
+            body = response.read(_MAX_HEAD_BYTES + 1)
+    except (
+        urllib.error.URLError,
+        http.client.HTTPException,
+        OSError,
+        ValueError,
+        TimeoutError,
+    ) as exc:
+        raise _HeadRefused("head_unavailable") from exc
+    if status is not None and not 200 <= int(status) < 300:
+        raise _HeadRefused("head_unavailable")
+    if len(body) > _MAX_HEAD_BYTES:
+        raise _HeadRefused("head_incomplete")
+    return _head_payload(body)
 
 
 def _ingest_argv(args) -> list[str]:
@@ -134,7 +151,11 @@ def _run_ingest(args) -> tuple[int, dict]:
         code = int(exc.code) if isinstance(exc.code, int) else EXIT_REFUSED
     except Exception:
         return EXIT_DEGRADED, {"ok": False, "error": {"code": "source_unavailable"}}
-    lines = [line for line in stream.getvalue().strip().splitlines() if line.strip()]
+    return _ingest_payload(stream.getvalue(), code)
+
+
+def _ingest_payload(text: str, code: int) -> tuple[int, dict]:
+    lines = [line for line in text.strip().splitlines() if line.strip()]
     if not lines:
         return code, {}
     try:
@@ -144,23 +165,72 @@ def _run_ingest(args) -> tuple[int, dict]:
     return code, payload if isinstance(payload, dict) else {}
 
 
+def _error_code(value) -> str | None:
+    if not isinstance(value, dict):
+        return None
+    code = value.get("code")
+    return code if isinstance(code, str) and code else None
+
+
 def _payload_code(payload: dict, fallback: str) -> str:
-    error = payload.get("error")
-    if isinstance(error, dict):
-        code = error.get("code")
-        if isinstance(code, str) and code:
-            return code
+    code = _error_code(payload.get("error"))
+    if code:
+        return code
     sources = payload.get("sources")
     if isinstance(sources, dict):
         for entry in sources.values():
             if not isinstance(entry, dict) or entry.get("ok") is not False:
                 continue
-            error = entry.get("error")
-            if isinstance(error, dict):
-                code = error.get("code")
-                if isinstance(code, str) and code:
-                    return code
+            code = _error_code(entry.get("error"))
+            if code:
+                return code
     return fallback
+
+
+def _ledger_events(connection: sqlite3.Connection) -> list | None:
+    row = connection.execute(
+        "select seq, rails_hash from event_rows order by seq desc limit 1"
+    ).fetchone()
+    return [row["seq"], row["rails_hash"]] if row is not None else None
+
+
+def _ledger_sources(connection: sqlite3.Connection) -> dict:
+    return {
+        row["source_key"]: [row["page"], row["cursor"]]
+        for row in connection.execute(
+            "select source_key, page, cursor from source_pages"
+            " where page = (select max(page) from source_pages as p"
+            " where p.source_key = source_pages.source_key)"
+            " order by source_key"
+        )
+    }
+
+
+def _ledger_chains(connection: sqlite3.Connection) -> dict:
+    return {
+        row["chain_id"]: [row["next_seq"], row["state"], row["head_hash"]]
+        for row in connection.execute(
+            "select chain_id, next_seq, state, head_hash"
+            " from import_cursors order by chain_id"
+        )
+    }
+
+
+def _ledger_snapshot(connection: sqlite3.Connection) -> dict:
+    tables = {
+        row["name"]
+        for row in connection.execute(
+            "select name from sqlite_master where type='table'"
+        )
+    }
+    state: dict = {}
+    if "event_rows" in tables:
+        state["events"] = _ledger_events(connection)
+    if "source_pages" in tables:
+        state["sources"] = _ledger_sources(connection)
+    if "import_cursors" in tables:
+        state["chains"] = _ledger_chains(connection)
+    return state
 
 
 def _ledger_cursor(path: str) -> str | None:
@@ -177,41 +247,9 @@ def _ledger_cursor(path: str) -> str | None:
     except sqlite3.Error:
         return None
     try:
-        tables = {
-            row["name"]
-            for row in connection.execute(
-                "select name from sqlite_master where type='table'"
-            )
-        }
-        state: dict = {}
-        if "event_rows" in tables:
-            row = connection.execute(
-                "select seq, rails_hash from event_rows order by seq desc limit 1"
-            ).fetchone()
-            state["events"] = (
-                [row["seq"], row["rails_hash"]] if row is not None else None
-            )
-        if "source_pages" in tables:
-            state["sources"] = {
-                row["source_key"]: [row["page"], row["cursor"]]
-                for row in connection.execute(
-                    "select source_key, page, cursor from source_pages"
-                    " where page = (select max(page) from source_pages as p"
-                    " where p.source_key = source_pages.source_key)"
-                    " order by source_key"
-                )
-            }
-        if "import_cursors" in tables:
-            state["chains"] = {
-                row["chain_id"]: [
-                    row["next_seq"], row["state"], row["head_hash"]
-                ]
-                for row in connection.execute(
-                    "select chain_id, next_seq, state, head_hash"
-                    " from import_cursors order by chain_id"
-                )
-            }
-        return json.dumps(state, sort_keys=True, separators=(",", ":"))
+        return json.dumps(
+            _ledger_snapshot(connection), sort_keys=True, separators=(",", ":")
+        )
     except sqlite3.Error:
         return None
     finally:
@@ -225,17 +263,22 @@ def _marker_path(state_dir: str) -> Path:
     return Path(state_dir) / _MARKER_NAME
 
 
-def _announced(state_dir: str, head: str, cursor: str | None) -> bool:
+def _marker_state(state_dir: str, head: str, cursor: str | None) -> str:
+    """Classify the marker: ``same``, ``different``, ``absent`` or ``unreadable``."""
+
+    path = _marker_path(state_dir)
     try:
-        with open(_marker_path(state_dir), "r", encoding="utf-8") as handle:
+        with open(path, "r", encoding="utf-8") as handle:
             marker = json.load(handle)
+    except FileNotFoundError:
+        return "absent"
     except (OSError, ValueError, RecursionError):
-        return False
-    return (
-        isinstance(marker, dict)
-        and marker.get("head") == head
-        and marker.get("cursor") == cursor
-    )
+        return "unreadable"
+    if not isinstance(marker, dict):
+        return "unreadable"
+    if marker.get("head") == head and marker.get("cursor") == cursor:
+        return "same"
+    return "different"
 
 
 def _remember(state_dir: str, head: str, cursor: str | None) -> None:
@@ -253,6 +296,22 @@ def _remember(state_dir: str, head: str, cursor: str | None) -> None:
         except OSError:
             pass
         raise
+
+
+@contextlib.contextmanager
+def _state_lock(state_dir: str):
+    """Hold an exclusive lock for the whole check-and-update of the marker."""
+
+    path = Path(state_dir) / _LOCK_NAME
+    handle = open(path, "a+", encoding="utf-8")
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        finally:
+            handle.close()
 
 
 def _print(doc: dict) -> None:
@@ -280,6 +339,104 @@ def _parser() -> _Parser:
     return parser
 
 
+def _source_entry_ok(entry) -> bool:
+    if not isinstance(entry, dict) or entry.get("ok") is not True:
+        return False
+    imported = entry.get("imported")
+    if isinstance(imported, bool) or not isinstance(imported, int) or imported < 0:
+        return False
+    return isinstance(entry.get("has_more"), bool)
+
+
+def _summarize_sources(sources, requested) -> tuple[int, bool] | None:
+    """Validate complete coverage of every requested source; ``None`` if not."""
+
+    if not isinstance(sources, dict):
+        return None
+    wanted = list(requested)
+    for name in wanted:
+        if not _source_entry_ok(sources.get(name)):
+            return None
+    entries = [sources[name] for name in wanted] if wanted else list(sources.values())
+    if not wanted and not all(_source_entry_ok(entry) for entry in entries):
+        return None
+    imported = sum(entry["imported"] for entry in entries)
+    has_more = any(entry["has_more"] for entry in entries)
+    return imported, has_more
+
+
+def _degraded(code: str, head: str | None = None) -> tuple[dict, int]:
+    payload: dict = {"ok": False, "decision": SILENT}
+    if head is not None:
+        payload["head"] = head
+    payload["error"] = {"code": code}
+    return payload, EXIT_DEGRADED
+
+
+def _announce_done(args, head: str) -> tuple[dict, int] | None:
+    """Print DONE at most once per (head, cursor); ``None`` means not announced."""
+
+    cursor = _ledger_cursor(args.ledger)
+    if not cursor or cursor == "{}":
+        return _degraded("state_unavailable", head)
+    try:
+        with _state_lock(args.state_dir):
+            state = _marker_state(args.state_dir, head, cursor)
+            if state == "unreadable":
+                return _degraded("state_unavailable", head)
+            if state == "same":
+                return None
+            _remember(args.state_dir, head, cursor)
+            return {"printed": True}, EXIT_OK
+    except OSError:
+        return _degraded("state_unavailable", head)
+
+
+def _tick(args) -> tuple[dict, int]:
+    try:
+        head, remaining = _fetch_head(args.head_url, args.timeout)
+    except _ConfigRefused as exc:
+        return {"ok": False, "decision": SILENT, "error": {"code": exc.code}}, EXIT_REFUSED
+    except _HeadRefused as exc:
+        return _degraded(exc.code)
+
+    code, ingest = _run_ingest(args)
+    if code != EXIT_OK or ingest.get("ok") is not True:
+        fallback = "not_configured" if code == EXIT_REFUSED else "source_unavailable"
+        payload, label = _degraded(_payload_code(ingest, fallback), head)
+        if code == EXIT_REFUSED:
+            payload.pop("head", None)
+            return payload, EXIT_REFUSED
+        return payload, label
+
+    summary = _summarize_sources(ingest.get("sources"), args.source)
+    if summary is None:
+        return _degraded("source_incomplete", head)
+    imported, has_more = summary
+
+    decision = decide(has_more, imported, remaining)
+    printed = False
+    if decision == DONE:
+        announced = _announce_done(args, head)
+        if announced is not None:
+            payload, label = announced
+            if "error" in payload:
+                return payload, label
+            printed = payload["printed"]
+
+    payload = {
+        "ok": True,
+        "decision": decision,
+        "head": head,
+        "imported": imported,
+        "has_more": has_more,
+        "remaining": remaining,
+        "printed": printed,
+        "sources": ingest.get("sources"),
+    }
+    return payload, EXIT_OK
+
+
 def main(argv=None) -> int:
     try:
         args = _parser().parse_args(argv)
@@ -288,80 +445,11 @@ def main(argv=None) -> int:
         return EXIT_REFUSED
 
     try:
-        head, remaining = _fetch_head(args.head_url, args.timeout)
-    except _ConfigRefused as exc:
-        _print({"ok": False, "decision": SILENT, "error": {"code": exc.code}})
-        return EXIT_REFUSED
-    except _HeadRefused as exc:
-        _print({"ok": False, "decision": SILENT, "error": {"code": exc.code}})
-        return EXIT_DEGRADED
-
-    code, ingest = _run_ingest(args)
-    if code != EXIT_OK or ingest.get("ok") is not True:
-        if code == EXIT_REFUSED:
-            _print({
-                "ok": False,
-                "decision": SILENT,
-                "error": {"code": _payload_code(ingest, "not_configured")},
-            })
-            return EXIT_REFUSED
-        _print({
-            "ok": False,
-            "decision": SILENT,
-            "head": head,
-            "error": {"code": _payload_code(ingest, "source_unavailable")},
-        })
-        return EXIT_DEGRADED
-
-    sources = ingest.get("sources")
-    if not isinstance(sources, dict):
-        _print({
-            "ok": False,
-            "decision": SILENT,
-            "head": head,
-            "error": {"code": "source_unavailable"},
-        })
-        return EXIT_DEGRADED
-
-    imported = 0
-    has_more = False
-    for entry in sources.values():
-        if not isinstance(entry, dict):
-            continue
-        count = entry.get("imported")
-        if isinstance(count, int) and not isinstance(count, bool) and count > 0:
-            imported += count
-        if entry.get("has_more") is True:
-            has_more = True
-
-    decision = decide(has_more, imported, remaining)
-    printed = False
-    if decision == DONE:
-        cursor = _ledger_cursor(args.ledger)
-        if not _announced(args.state_dir, head, cursor):
-            try:
-                _remember(args.state_dir, head, cursor)
-            except OSError:
-                _print({
-                    "ok": False,
-                    "decision": SILENT,
-                    "head": head,
-                    "error": {"code": "state_unavailable"},
-                })
-                return EXIT_DEGRADED
-            printed = True
-
-    _print({
-        "ok": True,
-        "decision": decision,
-        "head": head,
-        "imported": imported,
-        "has_more": has_more,
-        "remaining": remaining,
-        "printed": printed,
-        "sources": sources,
-    })
-    return EXIT_OK
+        payload, code = _tick(args)
+    except Exception:
+        payload, code = _degraded("internal_error")
+    _print(payload)
+    return code
 
 
 if __name__ == "__main__":
