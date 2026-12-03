@@ -37,7 +37,6 @@ EXIT_DEGRADED = 3
 
 _MAX_HEAD_BYTES = 1 << 20
 _MARKER_NAME = "rails-tick-done.json"
-_LOCK_NAME = "rails-tick.lock"
 
 
 class _HeadRefused(Exception):
@@ -233,39 +232,54 @@ def _ledger_snapshot(connection: sqlite3.Connection) -> dict:
     return state
 
 
+def _ledger_present(path: str) -> bool | None:
+    """Whether an entry exists at ``path``: ``False`` absent, ``None`` unreadable."""
+
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return None
+    return True
+
+
+def _ledger_cursor_read(path: str) -> str:
+    """The canonical snapshot string of an existing ledger; raises on any failure."""
+
+    uri = "file:" + urllib.parse.quote(str(Path(path))) + "?mode=ro"
+    connection = sqlite3.connect(uri, uri=True, timeout=5)
+    try:
+        connection.row_factory = sqlite3.Row
+        snapshot = _ledger_snapshot(connection)
+    finally:
+        try:
+            connection.close()
+        except sqlite3.Error:
+            pass
+    if not snapshot:
+        raise ValueError("the ledger has none of the recognised tables")
+    return json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
+
+
 def _ledger_cursor(path: str) -> tuple[str, str | None]:
     """Read the ledger cursor tagged ``absent``, ``unreadable`` or ``ok``.
 
-    Only a missing ledger is ``absent``. Every other failure -- permissions, a
-    directory, an unreadable database or a snapshot that cannot be encoded --
-    is ``unreadable`` so the tick refuses instead of treating it as first use.
+    Only ``os.lstat`` saying the entry does not exist is ``absent`` (first use).
+    Every other outcome -- permissions, a dangling symlink, a directory, an
+    unreadable database, or an existing file with none of the recognised tables
+    -- is ``unreadable`` so the tick refuses instead of treating it as first use.
     """
 
-    ledger = Path(path)
-    try:
-        ledger.stat()
-    except FileNotFoundError:
+    present = _ledger_present(path)
+    if present is False:
         return "absent", None
+    if present is None:
+        return "unreadable", None
+    try:
+        return "ok", _ledger_cursor_read(path)
     except Exception:
         return "unreadable", None
-    uri = "file:" + urllib.parse.quote(str(ledger)) + "?mode=ro"
-    connection = None
-    try:
-        connection = sqlite3.connect(uri, uri=True, timeout=5)
-        connection.row_factory = sqlite3.Row
-        snapshot = _ledger_snapshot(connection)
-        cursor = json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
-    except FileNotFoundError:
-        return "absent", None
-    except Exception:
-        return "unreadable", None
-    finally:
-        if connection is not None:
-            try:
-                connection.close()
-            except sqlite3.Error:
-                pass
-    return "ok", cursor
 
 
 def _marker_path(state_dir: str) -> Path:
@@ -366,10 +380,14 @@ def _remember(state_dir: str, head: str, cursor: str | None, pairs) -> None:
         raise
 
 
-def _acquire_tick_lock(state_dir: str) -> int | None:
-    """Open the tick lock and take it without blocking; ``None`` if already held."""
+def _acquire_tick_lock(ledger: str) -> int | None:
+    """Open the ledger's tick lock without blocking; ``None`` if already held.
 
-    path = Path(state_dir) / _LOCK_NAME
+    The lock is keyed on the ledger's real path, so two ticks that share a
+    ledger serialize whatever state directory each was given.
+    """
+
+    path = Path(os.path.realpath(ledger) + ".tick.lock")
     fd = os.open(str(path), os.O_CREAT | os.O_RDWR, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -459,9 +477,10 @@ def _degraded(code: str, head: str | None = None) -> tuple[dict, int]:
 def _announce_done(args, head: str, cursor: str | None) -> tuple[dict, int] | None:
     """Print DONE at most once per (head, cursor); ``None`` means not announced.
 
-    ``cursor`` is the snapshot taken before the ingest ran, so the pair that is
-    recorded is the one this tick actually covered. The whole tick already holds
-    the state-dir lock, so the check and update are serialized.
+    ``cursor`` is read *after* the ingest ran, so the pair recorded and checked
+    is the state the tick actually produced. An empty or unreadable cursor
+    refuses instead of announcing. The whole tick holds the ledger lock, so the
+    check and the update are serialized.
     """
 
     if not cursor or cursor == "{}":
@@ -487,18 +506,10 @@ def _ingest_failure(code: int, ingest: dict, head: str) -> tuple[dict, int]:
     return payload, label
 
 
-def _announce_cursor(args, state: str, cursor: str | None) -> tuple[str, str | None]:
-    """The cursor this tick covered; only an absent ledger is re-read after ingest."""
+def _marker_announce(args, head: str):
+    """Announce DONE for the cursor read after ingest, or ``None`` when announced."""
 
-    if state != "absent":
-        return state, cursor
-    return _ledger_cursor(args.ledger)
-
-
-def _marker_announce(args, head: str, state: str, cursor: str | None):
-    """Announce DONE for the covered cursor, or ``None`` when already announced."""
-
-    state, cursor = _announce_cursor(args, state, cursor)
+    state, cursor = _ledger_cursor(args.ledger)
     if state == "unreadable":
         return _degraded("state_unavailable", head)
     return _announce_done(args, head, cursor)
@@ -512,7 +523,9 @@ def _tick(args) -> tuple[dict, int]:
     except _HeadRefused as exc:
         return _degraded(exc.code)
 
-    cursor_state, cursor_before = _ledger_cursor(args.ledger)
+    # validate the ledger before any ingest: absent is first use, anything else
+    # that will not read (or has no recognised tables) refuses untouched
+    cursor_state, _ = _ledger_cursor(args.ledger)
     if cursor_state == "unreadable":
         return _degraded("state_unavailable", head)
 
@@ -528,7 +541,7 @@ def _tick(args) -> tuple[dict, int]:
     decision = decide(has_more, imported, remaining)
     printed = False
     if decision == DONE:
-        announced = _marker_announce(args, head, cursor_state, cursor_before)
+        announced = _marker_announce(args, head)
         if announced is not None:
             payload, label = announced
             if "error" in payload:
@@ -556,7 +569,7 @@ def main(argv=None) -> int:
         return EXIT_REFUSED
 
     try:
-        fd = _acquire_tick_lock(args.state_dir)
+        fd = _acquire_tick_lock(args.ledger)
     except OSError:
         payload, code = _degraded("state_unavailable")
         _print(payload)
