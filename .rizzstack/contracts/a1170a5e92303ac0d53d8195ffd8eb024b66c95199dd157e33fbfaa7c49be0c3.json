@@ -280,5 +280,16 @@
     ],
     "independent": true,
     "integration": true
+  },
+  "review": {
+    "status": "approved",
+    "approved_by": "Kyle: approved: perf-p7-ingest-semantics a1170a5e92303ac0d53d8195ffd8eb024b66c95199dd157e33fbfaa7c49be0c3 (RED 5008e35869631cb6c662b98aa23d84afe0b2af36 on red/perf-p7-ingest-semantics-r8) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
+    "approved_at": "2026-12-03T21:33:04Z",
+    "contract_sha256": "a1170a5e92303ac0d53d8195ffd8eb024b66c95199dd157e33fbfaa7c49be0c3",
+    "test_collection": {
+      "manifest_sha256": "ce683a7a8aee66b281ae5fea0cda2d5d67de3fbc68db357798417fa20c0a1db9",
+      "source_rev": "5008e35869631cb6c662b98aa23d84afe0b2af36",
+      "collected": 52
+    }
   }
 }
