@@ -1,0 +1,265 @@
+{
+  "contract_version": "acdd/1",
+  "id": "perf-p7-ingest-semantics",
+  "title": "PERF-P7: ingest source-failure and emptiness semantics",
+  "source_rev": "0eee69182d96ac71866d20c84d077861dfc0ef27",
+  "targets": [
+    {
+      "repo": "mojomast/bundlebees",
+      "base": "5dfb0c8731d2243fdc789958a641713d61fbc6bf",
+      "red": "0eee69182d96ac71866d20c84d077861dfc0ef27",
+      "red_branch": "red/perf-p7-ingest-semantics-r5"
+    }
+  ],
+  "tdd": {
+    "applicable": true
+  },
+  "outcome": {
+    "summary": "PERF-P7: the scheduled Rails ingest distinguishes three outcomes instead of two, and P1's tick keeps working across the change. A run that reached the end of every named source exits 0; a source that could not be read exits 3 with a code and advances nothing; a run stopped by its own --max-pages bound exits 4, names the cap (page_cap) and keeps the pages it already committed, so the next run resumes. A bounded run is never completion: the tick maps exit 4 onto backlog (report when pages landed, silence when none did), never announces DONE, and refuses a malformed bounded report instead of reading it as idle. A real source failure still degrades. The shipped systemd unit treats exit 4 as success.",
+    "observable_behavior": [
+      "a timer that caps its pages no longer reports success while work is still pending",
+      "the pages a capped run committed survive, so the cap defers work instead of dropping it",
+      "a missing state path is refused before a ledger file exists",
+      "an unreadable state path is a failure with a code, never a silent empty queue",
+      "the exit status alone is enough for a scheduler to tell complete, failed and partial apart",
+      "the rails tick reads exit 4 as backlog and stays healthy, so P1's merged timer keeps running",
+      "a bounded run never announces DONE, whatever the remaining count says",
+      "a report that does not name at least one page_cap source is refused, never read as backlog",
+      "the shipped ingest unit does not mark a capped run failed"
+    ]
+  },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/rails_ingest.py",
+      "bundlebees_plugin/rails_tick.py",
+      "contrib/systemd/bundlebees-rails-ingest.service",
+      "docs/RAILS.md",
+      "README.md"
+    ],
+    "test_files": [
+      "tests/test_rails_ingest_completeness.py",
+      "tests/test_rails_tick_page_cap.py",
+      "tests/test_rails_tick.py"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      ".github/**"
+    ],
+    "read_only": [
+      ".github/workflows/ci.yml",
+      "pyproject.toml"
+    ]
+  },
+  "interfaces": [
+    {
+      "change": "modify",
+      "kind": "function",
+      "name": "bundlebees_plugin.rails_ingest.ingest",
+      "notes": "A source entry whose bounded paging stopped with pages pending is reported as {\"ok\": false, \"imported\": <n>, \"has_more\": true, \"error\": {\"code\": \"page_cap\"}}. Entries that reached the end keep the existing {\"ok\": true, \"imported\": <n>, \"has_more\": false} shape; no new key is added to a complete entry."
+    },
+    {
+      "change": "modify",
+      "kind": "function",
+      "name": "bundlebees_plugin.rails_ingest.main",
+      "notes": "Exit codes become 0 = every source reached its end, 2 = configuration refused, 3 = a source failed, 4 = bounded run (at least one source hit the page cap and none failed). Precedence: 2 before any work, then 3 over 4 when both occur. An exit-4 document carries ok: false because not every source completed."
+    },
+    {
+      "change": "modify",
+      "kind": "function",
+      "name": "bundlebees_plugin.rails_tick.main",
+      "notes": "The tick's own exit-code contract stays 0 / 2 / 3. An ingest exit of 4 is a successful tick (0) whose summary counts the pages a capped source committed and reports has_more: true. Only page_cap entries are accepted as partial, at least one must be present, and every reported entry must be valid; anything else degrades with source_incomplete. A bounded run is never DONE: the remaining-count floor (which ends a drained queue) does not apply to a run whose own report says pages are pending."
+    },
+    {
+      "change": "modify",
+      "kind": "file",
+      "name": "contrib/systemd/bundlebees-rails-ingest.service",
+      "notes": "Adds SuccessExitStatus=4 so a bounded run is not a failed unit. Chosen over declaring the failure intended: the unit runs rails_ingest directly, and a unit that fails on every capped run reintroduces the same defect at the systemd layer."
+    },
+    {
+      "change": "modify",
+      "kind": "file",
+      "name": "docs/RAILS.md",
+      "notes": "Records the four exit codes, the page_cap code, the tick's mapping of exit 4 to backlog, and the unit's SuccessExitStatus=4."
+    }
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-001",
+      "verification": "test",
+      "statement": "A run stopped by --max-pages exits 4, reports the capped source as ok=false with error.code page_cap and has_more true, and keeps the pages it committed.",
+      "tests": [
+        "tests/test_rails_ingest_completeness.py::test_page_cap_is_partial_and_never_reports_success"
+      ]
+    },
+    {
+      "id": "AC-002",
+      "verification": "test",
+      "statement": "The run after a capped run imports exactly the remaining records and exits 0, so the cap defers work rather than dropping it.",
+      "tests": [
+        "tests/test_rails_ingest_completeness.py::test_a_capped_run_is_completed_by_the_next_run"
+      ]
+    },
+    {
+      "id": "AC-003",
+      "verification": "test",
+      "statement": "When the ingest CLI exits 4 with page_cap sources, the tick exits 0 with ok true, counts the committed pages of every requested source, reports has_more true and no error, and its decision is the one decide() gives for has_more true with those counts where that is not DONE -- the same outcome a pre-P7 capped run produced above the floor.",
+      "tests": [
+        "tests/test_rails_tick_page_cap.py::test_a_capped_ingest_is_a_partial_tick_not_a_degraded_one"
+      ]
+    },
+    {
+      "id": "AC-004",
+      "verification": "test",
+      "statement": "A capped tick never announces DONE: with pages imported and remaining 0 the decision is report, with nothing imported and remaining at or below REMAINING_FLOOR it is silent, and in both cases printed stays false and no rails-tick-done.json marker is written.",
+      "tests": [
+        "tests/test_rails_tick_page_cap.py::test_a_capped_tick_never_announces_done",
+        "tests/test_rails_tick_page_cap.py::test_a_capped_tick_at_the_floor_is_silent_not_done"
+      ]
+    },
+    {
+      "id": "AC-005",
+      "verification": "test",
+      "statement": "A capped run that imported nothing with backlog above the floor is silence, not completion: exit 0, ok true, decision silent.",
+      "tests": [
+        "tests/test_rails_tick_page_cap.py::test_a_capped_tick_that_imported_nothing_stays_silent"
+      ]
+    },
+    {
+      "id": "AC-006",
+      "verification": "test",
+      "regression": true,
+      "statement": "A real source failure still degrades the tick (exit 3, error code preserved), and an exit-4 document carrying a non-page_cap failure is refused rather than reclassified as backlog.",
+      "tests": [
+        "tests/test_rails_tick_page_cap.py::test_a_real_source_failure_still_degrades",
+        "tests/test_rails_tick_page_cap.py::test_a_mixed_payload_with_a_failed_source_still_degrades"
+      ]
+    },
+    {
+      "id": "AC-007",
+      "verification": "test",
+      "regression": true,
+      "statement": "An uncapped, complete tick is unchanged: it exits 0, decides DONE, and announces DONE once per (head, cursor).",
+      "tests": [
+        "tests/test_rails_tick_page_cap.py::test_a_complete_run_is_unchanged"
+      ]
+    },
+    {
+      "id": "AC-008",
+      "verification": "test",
+      "statement": "The shipped contrib/systemd/bundlebees-rails-ingest.service declares a SuccessExitStatus that includes 4, so a capped run does not mark the unit failed.",
+      "tests": [
+        "tests/test_rails_ingest_completeness.py::test_the_shipped_systemd_unit_treats_a_capped_run_as_success"
+      ]
+    },
+    {
+      "id": "AC-009",
+      "verification": "test",
+      "regression": true,
+      "statement": "A readable source with nothing pending is the only path to `imported: 0` with `has_more: false`, and it exits 0.",
+      "tests": [
+        "tests/test_rails_ingest_completeness.py::test_genuinely_empty_source_is_the_only_complete_zero"
+      ]
+    },
+    {
+      "id": "AC-010",
+      "verification": "test",
+      "regression": true,
+      "statement": "A state path that does not exist is refused with exit 2 and code not_configured before any ledger file is created.",
+      "tests": [
+        "tests/test_rails_ingest_completeness.py::test_missing_state_path_is_refused_before_the_ledger"
+      ]
+    },
+    {
+      "id": "AC-011",
+      "verification": "test",
+      "regression": true,
+      "statement": "An unreadable state path exits 3 with code source_unsafe, imports nothing, and leaks no path into the report.",
+      "tests": [
+        "tests/test_rails_ingest_completeness.py::test_unreadable_state_path_fails_without_advancing"
+      ]
+    },
+    {
+      "id": "AC-012",
+      "verification": "test",
+      "regression": true,
+      "statement": "P1's existing tick suite still passes unchanged in tests/test_rails_tick.py, which is frozen in this slice: the decision rule, the floor, the unknown head, the partial head, and DONE printing once.",
+      "tests": [
+        "tests/test_rails_tick.py::test_floor_is_the_jobs_own_number",
+        "tests/test_rails_tick.py::test_unknown_head_is_not_done",
+        "tests/test_rails_tick.py::test_partial_head_completeness_is_degraded_and_never_done",
+        "tests/test_rails_tick.py::test_done_prints_once_per_head_and_cursor",
+        "tests/test_rails_tick.py::test_decision_matrix[True-0-500000-silent]"
+      ]
+    },
+    {
+      "id": "AC-013",
+      "verification": "test",
+      "statement": "An exit-4 report with no page_cap entry is refused as source_incomplete, not treated as a bounded run or as success.",
+      "tests": [
+        "tests/test_rails_tick_page_cap.py::test_an_exit_4_without_a_capped_entry_is_not_a_partial_tick"
+      ]
+    },
+    {
+      "id": "AC-014",
+      "verification": "test",
+      "regression": true,
+      "statement": "A malformed exit-4 report (no sources key, empty map, non-dict, a page_cap entry without a valid imported count, has_more false, a boolean or negative count) is refused and never read as idle backlog or DONE.",
+      "tests": [
+        "tests/test_rails_tick_page_cap.py::test_a_malformed_exit_4_report_degrades"
+      ]
+    },
+    {
+      "id": "AC-015",
+      "verification": "test",
+      "statement": "A bounded report must account for every requested source: when the ingest CLI exits 4 and a source the tick asked for is absent from the report while the reported entries are valid, the tick refuses with source_incomplete instead of returning a healthy partial tick, because the missing source's imports cannot be counted and its failure cannot be ruled out.",
+      "tests": [
+        "tests/test_rails_tick_page_cap.py::test_a_bounded_report_that_omits_a_requested_source_is_incomplete"
+      ]
+    }
+  ],
+  "verification": {
+    "commands": [
+      "env -u PYTHONPATH -u VIRTUAL_ENV python3 -m pytest -q -p no:cacheprovider tests/test_rails_ingest_completeness.py tests/test_rails_tick_page_cap.py",
+      "env -u PYTHONPATH -u VIRTUAL_ENV python3 -m pytest -q -p no:cacheprovider tests"
+    ],
+    "independent": true,
+    "integration": true
+  },
+  "evidence_required": [
+    "red",
+    "green",
+    "review"
+  ],
+  "risk": {
+    "tier": "medium",
+    "blast_radius": "the exit status and per-source report of the scheduled Rails ingest runner, the tick's reading of that status, and the shipped systemd unit's success list; the ledger write path, sources and authorities are unchanged",
+    "reasons": [
+      "a scheduler reads only the exit status, so a wrong status silently stops or duplicates ingest",
+      "P1's tick is a live caller: an exit 4 it treats as failure degrades every capped tick",
+      "a systemd unit that counts exit 4 as failure restores the same defect one layer up"
+    ]
+  },
+  "authorization": {
+    "human_gates": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish"
+    ],
+    "not_authorized": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish",
+      "restart",
+      "force-push",
+      "branch deletion",
+      "edit approved tests"
+    ]
+  },
+  "notes": "r4 re-cut answers the review host's one blocking finding at 940a966b49e8: r3 required at least one page_cap entry and every reported entry to be valid, but still allowed a report to omit a requested source. AC-015 now requires the bounded branch to account for every requested source, and the omission is source_incomplete, pinned by the new RED test. r3 (15a6df4b) was frozen and leased, then superseded by this cut before merge; its RED 45efa18 is the parent of this one and stays on its branch, uncited by this lease. Earlier content unchanged: a page_cap run can never resolve to DONE and the remaining-count floor does not apply to it (AC-004/AC-005); a report with no page_cap entry or with malformed entries is refused (AC-013/AC-014). Scope: rails_tick.py and contrib/systemd/bundlebees-rails-ingest.service with SuccessExitStatus=4. Tick exit codes stay 0/2/3. tests/test_rails_tick.py is P1's suite, cited by AC-012 and frozen, not edited. The predecessor draft f7b10fed was never frozen or merged and stays on its draft branch, uncited; supersedes is empty because none of the predecessors is resolvable in the head tree.",
+  "supersedes": []
+}
