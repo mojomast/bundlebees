@@ -263,9 +263,6 @@ def _marker_path(state_dir: str) -> Path:
     return Path(state_dir) / _MARKER_NAME
 
 
-_ANNOUNCED_KEEP = 8
-
-
 def _pair(entry) -> tuple[str, str] | None:
     if not isinstance(entry, dict):
         return None
@@ -299,36 +296,40 @@ def _marker_pairs(marker) -> list[tuple[str, str]] | None:
     return [pair] if pair is not None else None
 
 
+def _read_marker(state_dir: str) -> tuple[str, list[tuple[str, str]]]:
+    """Read the marker once: ``absent`` (empty history), ``ok`` (pairs) or ``unreadable``."""
+
+    try:
+        with open(_marker_path(state_dir), "r", encoding="utf-8") as handle:
+            marker = json.load(handle)
+    except FileNotFoundError:
+        return "absent", []
+    except (OSError, ValueError, RecursionError):
+        return "unreadable", []
+    pairs = _marker_pairs(marker)
+    if pairs is None:
+        return "unreadable", []
+    return "ok", pairs
+
+
 def _marker_state(state_dir: str, head: str, cursor: str | None) -> str:
     """Classify the marker: ``same``, ``different``, ``absent`` or ``unreadable``."""
 
-    path = _marker_path(state_dir)
-    try:
-        with open(path, "r", encoding="utf-8") as handle:
-            marker = json.load(handle)
-    except FileNotFoundError:
+    state, pairs = _read_marker(state_dir)
+    if state == "unreadable":
+        return "unreadable"
+    if state == "absent":
         return "absent"
-    except (OSError, ValueError, RecursionError):
-        return "unreadable"
-    pairs = _marker_pairs(marker)
-    if pairs is None:
-        return "unreadable"
     return "same" if (head, cursor) in pairs else "different"
 
 
-def _remember(state_dir: str, head: str, cursor: str | None) -> None:
+def _remember(state_dir: str, head: str, cursor: str | None, pairs) -> None:
+    """Append one pair to the history read under the lock; history is never evicted."""
+
+    history = [pair for pair in (pairs or []) if pair != (head, cursor)]
+    history.append((head, cursor))
+    document = {"announced": [{"head": h, "cursor": c} for h, c in history]}
     directory = Path(state_dir)
-    try:
-        with open(_marker_path(state_dir), "r", encoding="utf-8") as handle:
-            existing = json.load(handle)
-    except (OSError, ValueError, RecursionError):
-        existing = None
-    pairs = _marker_pairs(existing) or []
-    pairs = [pair for pair in pairs if pair != (head, cursor)][-(_ANNOUNCED_KEEP - 1):]
-    pairs.append((head, cursor))
-    document = {
-        "announced": [{"head": pair[0], "cursor": pair[1]} for pair in pairs],
-    }
     fd, name = tempfile.mkstemp(prefix=".rails-tick-", dir=str(directory))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -430,17 +431,17 @@ def _announce_done(args, head: str) -> tuple[dict, int] | None:
 
     try:
         with _state_lock(args.state_dir):
-            # the cursor is sampled inside the lock: an older observation can
-            # never overwrite a newer marker
+            # cursor and marker are both read under the lock: an older observation
+            # cannot overwrite a newer marker, and the writer cannot lose the history
             cursor = _ledger_cursor(args.ledger)
             if not cursor or cursor == "{}":
                 return _degraded("state_unavailable", head)
-            state = _marker_state(args.state_dir, head, cursor)
+            state, pairs = _read_marker(args.state_dir)
             if state == "unreadable":
                 return _degraded("state_unavailable", head)
-            if state == "same":
+            if (head, cursor) in pairs:
                 return None
-            _remember(args.state_dir, head, cursor)
+            _remember(args.state_dir, head, cursor, pairs)
             return {"printed": True}, EXIT_OK
     except OSError:
         return _degraded("state_unavailable", head)
