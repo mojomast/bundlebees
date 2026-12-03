@@ -62,7 +62,7 @@
     },
     {
       "id": "AC-008",
-      "statement": "The shipped contrib/systemd/bundlebees-rails-ingest.service declares an effective [Service] SuccessExitStatus that includes 4 -- non-empty assignments accumulate and only an empty assignment clears the list, so no later assignment and no textual decoy can drop it -- so a capped run does not mark the unit failed.",
+      "statement": "The shipped contrib/systemd/bundlebees-rails-ingest.service declares an effective [Service] SuccessExitStatus that includes 4 -- non-empty assignments accumulate and only an assignment with an empty value clears the list, so a later non-empty assignment cannot drop an earlier 4 while an empty assignment can -- so a capped run does not mark the unit failed.",
       "tests": [
         "tests/test_rails_ingest_completeness.py::test_the_shipped_systemd_unit_treats_a_capped_run_as_success"
       ],
@@ -146,7 +146,7 @@
     {
       "id": "AC-017",
       "regression": true,
-      "statement": "The effective-setting parse that AC-008 relies on is not satisfiable by text that systemd would ignore: a SuccessExitStatus in [Unit] or in a comment does not count, non-empty assignments accumulate so a later 0 does not drop an earlier 4, and an empty assignment clears the list, so a unit whose list is cleared before 4 is added fails AC-008.",
+      "statement": "The effective-setting parse that AC-008 relies on is not satisfiable by text that systemd would ignore: a SuccessExitStatus in [Unit] or in a comment does not count; non-empty assignments accumulate so a later 0 does not drop an earlier 4; an empty assignment clears the list, so 4 followed by an empty assignment with no later 4 is not success, while an empty assignment followed by 4 leaves 4 effective and is success.",
       "tests": [
         "tests/test_rails_ingest_completeness.py::test_a_success_exit_status_hidden_in_a_comment_or_another_section_does_not_count"
       ],
@@ -212,7 +212,7 @@
       "notes": "Records the four exit codes, the page_cap code, the tick's mapping of exit 4 to backlog, and the unit's SuccessExitStatus=4."
     }
   ],
-  "notes": "r7 is r6 with the systemd list semantics corrected, after the host's blocking finding at lease PR #361 head cac41b6. (1) AC-008 and AC-017 said the last assignment wins; systemd accumulates non-empty assignments and clears the list only on an empty assignment (systemd.exec: SuccessExitStatus= takes a list of exit statuses; the empty string resets it). Verified on this host with systemd 255: SuccessExitStatus=4 then =0 shows as `0 4`; =4 then an empty assignment then =0 shows as `0`. (2) The RED is one tests-only commit directly on the declared base 5dfb0c87: 5008e35 on red/perf-p7-ingest-semantics-r8, +684 in the two cited files, no other path touched. It is r6's RED (b4e7225) with the effective-setting helper corrected and its decoy case extended with an accumulation case and an explicit reset case; the last-wins helper is killed by the new test. The r6 RED and contract (8ab5d9b8) stay, uncited. (3) AC-014 pins source_incomplete where the report is read and is a behavioural row; AC-016 requires the exit-4 report's source set to equal the requested set, with the full matrix (missing, extra, cap only on an extra, empty, malformed, all-complete-but-exit-4, all-complete two sources, renamed, exact set) pinned as one parametrized table plus three named tests. Everything else is unchanged from r6.",
+  "notes": "r8 is r7 with AC-008 and AC-017 corrected after the host's blocking finding at lease PR #361 head c2f9543. r7 had the systemd accumulation rule right but the reset rule's direction wrong: it said a list cleared before 4 is added fails, when clearing first and adding 4 afterwards leaves 4 effective. Probed on this host (systemd 255) with unit files carrying `SuccessExitStatus=` then `=4` (effective `4`) and `=4` then `=` (effective empty). Only the two statements change; every other AC, and outcome, interfaces, scope, risk, verification and tdd, are byte-identical to r7. The RED is one tests-only commit directly on the declared base 5dfb0c87: 48c8aeb on red/perf-p7-ingest-semantics-r9, +692 in the two cited files, no other path. It is r7's RED (5008e358) plus one case pinning `SuccessExitStatus=` then `=4` to `['4']`, so the two orderings are distinguished. The r7 contract (a1170a5e) and its RED (5008e358) stay, uncited. r7 in turn is r6 (8ab5d9b8) with the systemd list semantics corrected, after the host's earlier blocking finding at cac41b6 that said the last assignment wins. ",
   "outcome": {
     "observable_behavior": [
       "a timer that caps its pages no longer reports success while work is still pending",
@@ -259,13 +259,13 @@
       "tests/test_rails_tick.py"
     ]
   },
-  "source_rev": "5008e35869631cb6c662b98aa23d84afe0b2af36",
+  "source_rev": "48c8aeb366e191c7f74373401c4bbc379494b486",
   "supersedes": [],
   "targets": [
     {
       "base": "5dfb0c8731d2243fdc789958a641713d61fbc6bf",
-      "red": "5008e35869631cb6c662b98aa23d84afe0b2af36",
-      "red_branch": "red/perf-p7-ingest-semantics-r8",
+      "red": "48c8aeb366e191c7f74373401c4bbc379494b486",
+      "red_branch": "red/perf-p7-ingest-semantics-r9",
       "repo": "mojomast/bundlebees"
     }
   ],
@@ -283,12 +283,12 @@
   },
   "review": {
     "status": "approved",
-    "approved_by": "Kyle: approved: perf-p7-ingest-semantics a1170a5e92303ac0d53d8195ffd8eb024b66c95199dd157e33fbfaa7c49be0c3 (RED 5008e35869631cb6c662b98aa23d84afe0b2af36 on red/perf-p7-ingest-semantics-r8) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
-    "approved_at": "2026-12-03T21:33:04Z",
-    "contract_sha256": "a1170a5e92303ac0d53d8195ffd8eb024b66c95199dd157e33fbfaa7c49be0c3",
+    "approved_by": "Kyle: approved: perf-p7-ingest-semantics 104b2b042a19833f5b473cbb56faf366bad8723fdfd925fae9a61cd4873ff70c (RED 48c8aeb366e191c7f74373401c4bbc379494b486 on red/perf-p7-ingest-semantics-r9) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
+    "approved_at": "2026-12-03T21:56:16Z",
+    "contract_sha256": "104b2b042a19833f5b473cbb56faf366bad8723fdfd925fae9a61cd4873ff70c",
     "test_collection": {
-      "manifest_sha256": "ce683a7a8aee66b281ae5fea0cda2d5d67de3fbc68db357798417fa20c0a1db9",
-      "source_rev": "5008e35869631cb6c662b98aa23d84afe0b2af36",
+      "manifest_sha256": "89306829b4aa365f0a8ea831a6ec3d91342bae6e341911b43bddcc576e32e319",
+      "source_rev": "48c8aeb366e191c7f74373401c4bbc379494b486",
       "collected": 52
     }
   }
