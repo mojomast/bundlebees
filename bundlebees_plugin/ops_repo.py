@@ -345,8 +345,11 @@ def resolve_repo(
     return _resolve_repo_name(repo, config_path)
 
 
-_PORCELAIN_CODES = frozenset(" MTADRCU")
-_PORCELAIN_PAIRS = frozenset({("?", "?"), ("!", "!")})
+_PORCELAIN_PAIRS = frozenset({
+    "  ", " M", "M ", "MM", " T", "T ", "A ", "AM", "AD", " D", "MD",
+    "R ", "RM", "RD", "C ", "CM", "??", "!!",
+    "UU", "AA", "DD", "AU", "UA", "DU", "UD",
+})
 
 
 def _porcelain_record_ok(line: str) -> bool:
@@ -358,10 +361,7 @@ def _porcelain_record_ok(line: str) -> bool:
 
     if len(line) < 4 or line[2] != " ":
         return False
-    pair = (line[0], line[1])
-    if pair in _PORCELAIN_PAIRS:
-        return True
-    return line[0] in _PORCELAIN_CODES and line[1] in _PORCELAIN_CODES
+    return line[:2] in _PORCELAIN_PAIRS
 
 
 def porcelain_modified_count(text: str) -> int:
