@@ -1,0 +1,40 @@
+{
+  "branch": "feat/perf-p1-rails-tick",
+  "contract_id": "perf-p1-rails-tick",
+  "contract_sha256": "310cdc03738a53d16bc6b452ba537a24fcbae2b8212142e3e9a0115cd213777d",
+  "derived_from": {
+    "approved_at": "2026-12-03T01:58:31Z",
+    "approved_by": "Kyle: approved: perf-p1-rails-tick 310cdc03738a53d16bc6b452ba537a24fcbae2b8212142e3e9a0115cd213777d (RED d900854aa04933ff76e7520224f42de2b53256d1 on red/perf-p1-rails-tick) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
+    "contract": ".rizzstack/contracts/310cdc03738a53d16bc6b452ba537a24fcbae2b8212142e3e9a0115cd213777d.json"
+  },
+  "id": "perf-p1-rails-tick",
+  "lease_version": "rizzstack.lease/1",
+  "review": {
+    "approved_at": "2026-12-03T01:58:31Z",
+    "approved_by": "Kyle: approved: perf-p1-rails-tick 310cdc03738a53d16bc6b452ba537a24fcbae2b8212142e3e9a0115cd213777d (RED d900854aa04933ff76e7520224f42de2b53256d1 on red/perf-p1-rails-tick) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
+    "note": "contract_sha256 names the approved frozen contract; scope and source_rev are its verbatim scope",
+    "status": "frozen"
+  },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/rails_tick.py"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      ".github/**",
+      "bundlebees_plugin/rails_ingest.py"
+    ],
+    "read_only": [
+      ".github/workflows/ci.yml",
+      "pyproject.toml",
+      "bundlebees_plugin/rails_ingest.py"
+    ],
+    "test_files": [
+      "tests/test_rails_tick.py"
+    ]
+  },
+  "slice": "perf-p1-rails-tick",
+  "source_rev": "d900854aa04933ff76e7520224f42de2b53256d1",
+  "verify_sha": "d900854aa04933ff76e7520224f42de2b53256d1"
+}
