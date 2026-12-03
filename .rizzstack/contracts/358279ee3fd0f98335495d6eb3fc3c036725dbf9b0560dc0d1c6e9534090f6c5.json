@@ -62,7 +62,7 @@
     },
     {
       "id": "AC-008",
-      "statement": "The shipped contrib/systemd/bundlebees-rails-ingest.service declares an effective [Service] SuccessExitStatus that includes 4 -- non-empty assignments accumulate and only an assignment with an empty value clears the list, so a later non-empty assignment cannot drop an earlier 4 while an empty assignment can -- so a capped run does not mark the unit failed.",
+      "statement": "The shipped contrib/systemd/bundlebees-rails-ingest.service carries exactly one SuccessExitStatus= line in the whole file, that line is inside [Service], and its value is non-empty with tokens that include 4, so a capped run does not mark the unit failed.",
       "tests": [
         "tests/test_rails_ingest_completeness.py::test_the_shipped_systemd_unit_treats_a_capped_run_as_success"
       ],
@@ -146,7 +146,7 @@
     {
       "id": "AC-017",
       "regression": true,
-      "statement": "The effective-setting parse that AC-008 relies on is not satisfiable by text that systemd would ignore: a SuccessExitStatus in [Unit] or in a comment does not count; non-empty assignments accumulate so a later 0 does not drop an earlier 4; an empty assignment clears the list, so 4 followed by an empty assignment with no later 4 is not success, while an empty assignment followed by 4 leaves 4 effective and is success.",
+      "statement": "The unit check is deliberately stricter than systemd, which it does not model: it accepts only one canonical assignment and refuses a unit if any non-comment line ends in a backslash, if SuccessExitStatus= appears more than once anywhere, if it appears outside [Service], if its value is empty, or if it is missing. Comments are ignored, so only a real assignment counts, and the accumulate and reset orderings are refused as multiple assignments rather than interpreted.",
       "tests": [
         "tests/test_rails_ingest_completeness.py::test_a_success_exit_status_hidden_in_a_comment_or_another_section_does_not_count"
       ],
@@ -212,7 +212,7 @@
       "notes": "Records the four exit codes, the page_cap code, the tick's mapping of exit 4 to backlog, and the unit's SuccessExitStatus=4."
     }
   ],
-  "notes": "r8 is r7 with AC-008 and AC-017 corrected after the host's blocking finding at lease PR #361 head c2f9543. r7 had the systemd accumulation rule right but the reset rule's direction wrong: it said a list cleared before 4 is added fails, when clearing first and adding 4 afterwards leaves 4 effective. Probed on this host (systemd 255) with unit files carrying `SuccessExitStatus=` then `=4` (effective `4`) and `=4` then `=` (effective empty). Only the two statements change; every other AC, and outcome, interfaces, scope, risk, verification and tdd, are byte-identical to r7. The RED is one tests-only commit directly on the declared base 5dfb0c87: 48c8aeb on red/perf-p7-ingest-semantics-r9, +692 in the two cited files, no other path. It is r7's RED (5008e358) plus one case pinning `SuccessExitStatus=` then `=4` to `['4']`, so the two orderings are distinguished. The r7 contract (a1170a5e) and its RED (5008e358) stay, uncited. r7 in turn is r6 (8ab5d9b8) with the systemd list semantics corrected, after the host's earlier blocking finding at cac41b6 that said the last assignment wins. ",
+  "notes": "r9 is r8 (104b2b04) with AC-008 and AC-017 replaced, as ordered in OR-0062, after the host's third systemd-parser finding at #361 head d222207 (a continuation backslash on ExecStart= swallows the next line). The check no longer emulates systemd's parser: it accepts one canonical form -- exactly one plain SuccessExitStatus= assignment in [Service] with a non-empty value -- and refuses every other shape (line continuation, more than one assignment, outside [Service], empty value, missing), so no accumulate/reset rule has to be modelled and systemd's quoting and drop-in semantics never matter. The check is deliberately stricter than systemd; the shipped unit stays one line, SuccessExitStatus=4. Only AC-008, AC-017, notes, source_rev and targets differ from r8; every other AC, and outcome, interfaces, scope, risk, verification and tdd, are byte-identical to r8. The RED is one tests-only commit directly on the declared base 5dfb0c87: 3b5bb96 on red/perf-p7-ingest-semantics-r10, +686 in the two cited files, no other path, zero deleted lines. It is r8's RED (48c8aeb) with the r8 helper replaced by the strict check and one refusal row per refused shape, including the host's continuation case, and the old accumulate and reset cases as refusals. The r8 contract (104b2b04) and its RED (48c8aeb) stay, uncited. r8 in turn is r7 (a1170a5e) with the reset rule's direction corrected.",
   "outcome": {
     "observable_behavior": [
       "a timer that caps its pages no longer reports success while work is still pending",
@@ -259,13 +259,13 @@
       "tests/test_rails_tick.py"
     ]
   },
-  "source_rev": "48c8aeb366e191c7f74373401c4bbc379494b486",
+  "source_rev": "3b5bb96266f0a486ef3fffb6c9a7e34c7be7e501",
   "supersedes": [],
   "targets": [
     {
       "base": "5dfb0c8731d2243fdc789958a641713d61fbc6bf",
-      "red": "48c8aeb366e191c7f74373401c4bbc379494b486",
-      "red_branch": "red/perf-p7-ingest-semantics-r9",
+      "red": "3b5bb96266f0a486ef3fffb6c9a7e34c7be7e501",
+      "red_branch": "red/perf-p7-ingest-semantics-r10",
       "repo": "mojomast/bundlebees"
     }
   ],
@@ -283,12 +283,12 @@
   },
   "review": {
     "status": "approved",
-    "approved_by": "Kyle: approved: perf-p7-ingest-semantics 104b2b042a19833f5b473cbb56faf366bad8723fdfd925fae9a61cd4873ff70c (RED 48c8aeb366e191c7f74373401c4bbc379494b486 on red/perf-p7-ingest-semantics-r9) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
-    "approved_at": "2026-12-03T21:56:16Z",
-    "contract_sha256": "104b2b042a19833f5b473cbb56faf366bad8723fdfd925fae9a61cd4873ff70c",
+    "approved_by": "Kyle: approved: perf-p7-ingest-semantics 358279ee3fd0f98335495d6eb3fc3c036725dbf9b0560dc0d1c6e9534090f6c5 (RED 3b5bb96266f0a486ef3fffb6c9a7e34c7be7e501 on red/perf-p7-ingest-semantics-r10) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
+    "approved_at": "2026-12-03T22:55:12Z",
+    "contract_sha256": "358279ee3fd0f98335495d6eb3fc3c036725dbf9b0560dc0d1c6e9534090f6c5",
     "test_collection": {
-      "manifest_sha256": "89306829b4aa365f0a8ea831a6ec3d91342bae6e341911b43bddcc576e32e319",
-      "source_rev": "48c8aeb366e191c7f74373401c4bbc379494b486",
+      "manifest_sha256": "237f23fb89936fdb46042e72db29730b3d7b7991eab16c2013900cf2abb9a675",
+      "source_rev": "3b5bb96266f0a486ef3fffb6c9a7e34c7be7e501",
       "collected": 52
     }
   }
