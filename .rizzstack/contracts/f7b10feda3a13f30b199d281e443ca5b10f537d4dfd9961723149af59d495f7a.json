@@ -1,0 +1,152 @@
+{
+  "contract_version": "acdd/1",
+  "id": "perf-p7-ingest-semantics",
+  "title": "PERF-P7: ingest source-failure and emptiness semantics",
+  "source_rev": "42543eb7651ac56b829ea7c5c5ecaeeb250f515d",
+  "targets": [
+    {
+      "repo": "mojomast/bundlebees",
+      "base": "5dfb0c8731d2243fdc789958a641713d61fbc6bf",
+      "red": "42543eb7651ac56b829ea7c5c5ecaeeb250f515d",
+      "red_branch": "red/perf-p7-ingest-semantics"
+    }
+  ],
+  "tdd": {
+    "applicable": true
+  },
+  "outcome": {
+    "summary": "PERF-P7: the scheduled Rails ingest distinguishes three outcomes instead of two. A run that reached the end of every named source exits 0; a source that could not be read exits 3 with a code and advances nothing; a run stopped by its own --max-pages bound exits 4, names the cap (page_cap) and keeps the pages it already committed, so the next run resumes. '0 imported, has_more: false' is produced only by a source that was read to its end.",
+    "observable_behavior": [
+      "a timer that caps its pages no longer reports success while work is still pending",
+      "the pages a capped run committed survive, so the cap defers work instead of dropping it",
+      "a missing state path is refused before a ledger file exists",
+      "an unreadable state path is a failure with a code, never a silent empty queue",
+      "the exit status alone is enough for a scheduler to tell complete, failed and partial apart"
+    ]
+  },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/rails_ingest.py",
+      "docs/RAILS.md",
+      "README.md"
+    ],
+    "test_files": [
+      "tests/test_rails_ingest_completeness.py"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      ".github/**"
+    ],
+    "read_only": [
+      ".github/workflows/ci.yml",
+      "pyproject.toml"
+    ]
+  },
+  "interfaces": [
+    {
+      "change": "modify",
+      "kind": "function",
+      "name": "bundlebees_plugin.rails_ingest.ingest",
+      "notes": "A source entry whose bounded paging stopped with pages pending is reported as {\"ok\": false, \"imported\": <n>, \"has_more\": true, \"error\": {\"code\": \"page_cap\"}}. Entries that reached the end keep the existing {\"ok\": true, \"imported\": <n>, \"has_more\": false} shape; no new key is added to a complete entry."
+    },
+    {
+      "change": "modify",
+      "kind": "function",
+      "name": "bundlebees_plugin.rails_ingest.main",
+      "notes": "Exit codes become 0 = every source reached its end, 2 = configuration refused, 3 = a source failed, 4 = bounded run (at least one source hit the page cap). Precedence: 2 before any work, then 3 over 4 when both occur."
+    },
+    {
+      "change": "modify",
+      "kind": "file",
+      "name": "docs/RAILS.md",
+      "notes": "Records the four exit codes, the page_cap code, and that a ledger may be created before a source is refused."
+    }
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-001",
+      "statement": "A run stopped by --max-pages exits 4, reports the capped source as ok=false with error.code page_cap and has_more true, and keeps the pages it committed.",
+      "verification": "test",
+      "tests": [
+        "tests/test_rails_ingest_completeness.py::test_page_cap_is_partial_and_never_reports_success"
+      ]
+    },
+    {
+      "id": "AC-002",
+      "statement": "The run after a capped run imports exactly the remaining records and exits 0, so the cap defers work rather than dropping it.",
+      "verification": "test",
+      "tests": [
+        "tests/test_rails_ingest_completeness.py::test_a_capped_run_is_completed_by_the_next_run"
+      ]
+    },
+    {
+      "id": "AC-003",
+      "statement": "A readable source with nothing pending is the only path to `imported: 0` with `has_more: false`, and it exits 0.",
+      "verification": "test",
+      "regression": true,
+      "tests": [
+        "tests/test_rails_ingest_completeness.py::test_genuinely_empty_source_is_the_only_complete_zero"
+      ]
+    },
+    {
+      "id": "AC-004",
+      "statement": "A state path that does not exist is refused with exit 2 and code not_configured before any ledger file is created.",
+      "verification": "test",
+      "regression": true,
+      "tests": [
+        "tests/test_rails_ingest_completeness.py::test_missing_state_path_is_refused_before_the_ledger"
+      ]
+    },
+    {
+      "id": "AC-005",
+      "statement": "An unreadable state path exits 3 with code source_unsafe, imports nothing, and leaks no path into the report.",
+      "verification": "test",
+      "regression": true,
+      "tests": [
+        "tests/test_rails_ingest_completeness.py::test_unreadable_state_path_fails_without_advancing"
+      ]
+    }
+  ],
+  "verification": {
+    "commands": [
+      "env -u PYTHONPATH -u VIRTUAL_ENV python3 -m pytest -q -p no:cacheprovider tests/test_rails_ingest_completeness.py",
+      "env -u PYTHONPATH -u VIRTUAL_ENV python3 -m pytest -q -p no:cacheprovider tests"
+    ],
+    "independent": true,
+    "integration": true
+  },
+  "evidence_required": [
+    "red",
+    "green",
+    "review"
+  ],
+  "risk": {
+    "tier": "medium",
+    "blast_radius": "the exit status and per-source report of the scheduled Rails ingest runner; the ledger write path, sources and authorities are unchanged",
+    "reasons": [
+      "a scheduler reads only the exit status, so a wrong status silently stops or duplicates ingest",
+      "a capped run that exits non-zero could be mistaken for a hard failure by a timer that treats 3 as fatal"
+    ]
+  },
+  "authorization": {
+    "human_gates": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish"
+    ],
+    "not_authorized": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish",
+      "restart",
+      "force-push",
+      "branch deletion",
+      "edit approved tests"
+    ]
+  }
+}
