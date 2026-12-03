@@ -2,20 +2,20 @@
   "contract_version": "acdd/1",
   "id": "perf-p7-ingest-semantics",
   "title": "PERF-P7: ingest source-failure and emptiness semantics",
-  "source_rev": "47a2b822bceb8ade8e49b0d7cdaacf95d2e860d1",
+  "source_rev": "45efa18abb477404f8b292b4715e55bc931e935a",
   "targets": [
     {
       "repo": "mojomast/bundlebees",
       "base": "5dfb0c8731d2243fdc789958a641713d61fbc6bf",
-      "red": "47a2b822bceb8ade8e49b0d7cdaacf95d2e860d1",
-      "red_branch": "red/perf-p7-ingest-semantics-r2"
+      "red": "45efa18abb477404f8b292b4715e55bc931e935a",
+      "red_branch": "red/perf-p7-ingest-semantics-r4"
     }
   ],
   "tdd": {
     "applicable": true
   },
   "outcome": {
-    "summary": "PERF-P7: the scheduled Rails ingest distinguishes three outcomes instead of two, and P1's tick keeps working across the change. A run that reached the end of every named source exits 0; a source that could not be read exits 3 with a code and advances nothing; a run stopped by its own --max-pages bound exits 4, names the cap (page_cap) and keeps the pages it already committed, so the next run resumes. The tick maps that bounded outcome back onto the same decision a pre-P7 capped run produced (normal backlog, exit 0, no DONE announcement) instead of degrading, while a real source failure still degrades. The shipped systemd unit treats exit 4 as success.",
+    "summary": "PERF-P7: the scheduled Rails ingest distinguishes three outcomes instead of two, and P1's tick keeps working across the change. A run that reached the end of every named source exits 0; a source that could not be read exits 3 with a code and advances nothing; a run stopped by its own --max-pages bound exits 4, names the cap (page_cap) and keeps the pages it already committed, so the next run resumes. A bounded run is never completion: the tick maps exit 4 onto backlog (report when pages landed, silence when none did), never announces DONE, and refuses a malformed bounded report instead of reading it as idle. A real source failure still degrades. The shipped systemd unit treats exit 4 as success.",
     "observable_behavior": [
       "a timer that caps its pages no longer reports success while work is still pending",
       "the pages a capped run committed survive, so the cap defers work instead of dropping it",
@@ -23,6 +23,8 @@
       "an unreadable state path is a failure with a code, never a silent empty queue",
       "the exit status alone is enough for a scheduler to tell complete, failed and partial apart",
       "the rails tick reads exit 4 as backlog and stays healthy, so P1's merged timer keeps running",
+      "a bounded run never announces DONE, whatever the remaining count says",
+      "a report that does not name at least one page_cap source is refused, never read as backlog",
       "the shipped ingest unit does not mark a capped run failed"
     ]
   },
@@ -66,7 +68,7 @@
       "change": "modify",
       "kind": "function",
       "name": "bundlebees_plugin.rails_tick.main",
-      "notes": "The tick's own exit-code contract stays 0 / 2 / 3. An ingest exit of 4 is a successful tick (0) whose summary counts the pages a capped source committed and reports has_more: true, so decide() produces the same outcome a pre-P7 capped run produced. Only page_cap entries are accepted as partial; any other non-ok entry degrades the tick."
+      "notes": "The tick's own exit-code contract stays 0 / 2 / 3. An ingest exit of 4 is a successful tick (0) whose summary counts the pages a capped source committed and reports has_more: true. Only page_cap entries are accepted as partial, at least one must be present, and every reported entry must be valid; anything else degrades with source_incomplete. A bounded run is never DONE: the remaining-count floor (which ends a drained queue) does not apply to a run whose own report says pages are pending."
     },
     {
       "change": "modify",
@@ -101,7 +103,7 @@
     {
       "id": "AC-003",
       "verification": "test",
-      "statement": "When the ingest CLI exits 4 with a page_cap source, the tick exits 0 with ok true, counts the capped source's committed pages, reports has_more true and no error, and its decision equals decide(has_more=true, imported, remaining) -- the same outcome a pre-P7 capped run produced.",
+      "statement": "When the ingest CLI exits 4 with page_cap sources, the tick exits 0 with ok true, counts the committed pages of every requested source, reports has_more true and no error, and its decision is the one decide() gives for has_more true with those counts where that is not DONE -- the same outcome a pre-P7 capped run produced above the floor.",
       "tests": [
         "tests/test_rails_tick_page_cap.py::test_a_capped_ingest_is_a_partial_tick_not_a_degraded_one"
       ]
@@ -109,9 +111,10 @@
     {
       "id": "AC-004",
       "verification": "test",
-      "statement": "A capped tick that imported pages reports and never announces DONE: printed stays false and no rails-tick-done.json marker is written, even when remaining is 0.",
+      "statement": "A capped tick never announces DONE: with pages imported and remaining 0 the decision is report, with nothing imported and remaining at or below REMAINING_FLOOR it is silent, and in both cases printed stays false and no rails-tick-done.json marker is written.",
       "tests": [
-        "tests/test_rails_tick_page_cap.py::test_a_capped_tick_never_announces_done"
+        "tests/test_rails_tick_page_cap.py::test_a_capped_tick_never_announces_done",
+        "tests/test_rails_tick_page_cap.py::test_a_capped_tick_at_the_floor_is_silent_not_done"
       ]
     },
     {
@@ -188,6 +191,23 @@
         "tests/test_rails_tick.py::test_done_prints_once_per_head_and_cursor",
         "tests/test_rails_tick.py::test_decision_matrix[True-0-500000-silent]"
       ]
+    },
+    {
+      "id": "AC-013",
+      "verification": "test",
+      "statement": "An exit-4 report with no page_cap entry is refused as source_incomplete, not treated as a bounded run or as success.",
+      "tests": [
+        "tests/test_rails_tick_page_cap.py::test_an_exit_4_without_a_capped_entry_is_not_a_partial_tick"
+      ]
+    },
+    {
+      "id": "AC-014",
+      "verification": "test",
+      "regression": true,
+      "statement": "A malformed exit-4 report (no sources key, empty map, non-dict, a page_cap entry without a valid imported count, has_more false, a boolean or negative count) is refused and never read as idle backlog or DONE.",
+      "tests": [
+        "tests/test_rails_tick_page_cap.py::test_a_malformed_exit_4_report_degrades"
+      ]
     }
   ],
   "verification": {
@@ -232,17 +252,17 @@
       "edit approved tests"
     ]
   },
-  "notes": "r2 re-cut per OR-0053: scope adds bundlebees_plugin/rails_tick.py (P1's merged tick is this contract's caller) and contrib/systemd/bundlebees-rails-ingest.service. systemd decision, stated explicitly: the unit is in scope with SuccessExitStatus=4 rather than a note that the failure is intended, because the unit runs rails_ingest directly and would mark every capped run failed. Tick decision: the tick's own exit-code contract is unchanged (0/2/3); the bounded ingest outcome (4) is a successful tick whose decision comes from the unchanged decide(), so it matches a pre-P7 capped run. One corner is unchanged on purpose and disclosed: a capped run that imported nothing while remaining is at or below REMAINING_FLOOR still yields DONE by P1's floor rule (practically unreachable: a cap with zero importable rows); the tests pin no-DONE for capped runs that imported pages and for backlog above the floor. tests/test_rails_tick.py is P1's suite, cited by AC-012 and frozen, not edited. The predecessor draft f7b10fed (draft/perf-p7-contract @3ba50294) was never frozen or merged and is withdrawn, so supersedes is empty. Approval expected under the outside reviewer's delegation per OR-0053.",
+  "notes": "r3 re-cut answers the review host's two blocking findings at d41bd8a: (1) the contract now says a page_cap run can never resolve to DONE, and the remaining-count floor does not apply to it, pinned by the floor test; (2) a bounded report must carry at least one page_cap entry and every entry must be valid, pinned by the no-page_cap and malformed report tests. Scope: rails_tick.py (P1's merged caller) and contrib/systemd/bundlebees-rails-ingest.service with SuccessExitStatus=4, chosen over declaring the failure intended because the unit runs rails_ingest directly and would mark every capped run failed. Tick exit codes stay 0/2/3. tests/test_rails_tick.py is P1's suite, cited by AC-012 and frozen, not edited. The predecessor draft f7b10fed was never frozen or merged and stays on its draft branch, uncited; supersedes is empty because it is not resolvable in the head tree. r2 (57278900) was frozen and leased, then superseded by this cut before merge.",
   "supersedes": [],
   "review": {
     "status": "approved",
-    "approved_by": "Kyle: approved: perf-p7-ingest-semantics 57278900d50b7a2931d346a0e3bc5b76d406180b5b99c662073476f501a30d47 (RED 47a2b822bceb8ade8e49b0d7cdaacf95d2e860d1 on red/perf-p7-ingest-semantics-r2) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
-    "approved_at": "2026-12-03T17:25:45Z",
-    "contract_sha256": "57278900d50b7a2931d346a0e3bc5b76d406180b5b99c662073476f501a30d47",
+    "approved_by": "Kyle: approved: perf-p7-ingest-semantics 15a6df4b0f1c0b963bda1faad3d6e56f2f0c2b2419a35a361301eb5fec979311 (RED 45efa18abb477404f8b292b4715e55bc931e935a on red/perf-p7-ingest-semantics-r4) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
+    "approved_at": "2026-12-03T18:08:49Z",
+    "contract_sha256": "15a6df4b0f1c0b963bda1faad3d6e56f2f0c2b2419a35a361301eb5fec979311",
     "test_collection": {
-      "manifest_sha256": "2d14d7c44bd75f0628ad5dff50f2c19f69ac848156f70a0d65d81fc7563237ba",
-      "source_rev": "47a2b822bceb8ade8e49b0d7cdaacf95d2e860d1",
-      "collected": 29
+      "manifest_sha256": "f017dbcc5d663b1aad649fa66d75cbe4023b79b77f87f1bcabf7eeb0173e310b",
+      "source_rev": "45efa18abb477404f8b292b4715e55bc931e935a",
+      "collected": 38
     }
   }
 }
