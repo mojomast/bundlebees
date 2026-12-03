@@ -1,0 +1,170 @@
+{
+  "acceptance_criteria": [
+    {
+      "id": "AC-001",
+      "statement": "The decision rule is exhaustive on the four axes the job uses: a closed export is DONE, landed rows are REPORT, nothing landed with work above the floor is SILENT, at or below the floor is DONE, and an unknown remaining count with nothing imported is never DONE.",
+      "tests": [
+        "tests/test_rails_tick.py::test_decision_matrix[False-0-0-done]",
+        "tests/test_rails_tick.py::test_decision_matrix[False-0-10000000-done]",
+        "tests/test_rails_tick.py::test_decision_matrix[False-210-0-done]",
+        "tests/test_rails_tick.py::test_decision_matrix[True-1-900000-report]",
+        "tests/test_rails_tick.py::test_decision_matrix[True-210-900000-report]",
+        "tests/test_rails_tick.py::test_decision_matrix[True-0-50001-silent]",
+        "tests/test_rails_tick.py::test_decision_matrix[True-0-500000-silent]",
+        "tests/test_rails_tick.py::test_decision_matrix[True-0-50000-done]",
+        "tests/test_rails_tick.py::test_decision_matrix[True-0-0-done]",
+        "tests/test_rails_tick.py::test_decision_matrix[True-0-None-silent]",
+        "tests/test_rails_tick.py::test_decision_matrix[True-5-0-report]"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-002",
+      "statement": "The remaining floor is the job's own number, 50,000, not a caller's argument.",
+      "tests": [
+        "tests/test_rails_tick.py::test_floor_is_the_jobs_own_number"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-003",
+      "statement": "An unknown head is not DONE.",
+      "tests": [
+        "tests/test_rails_tick.py::test_unknown_head_is_not_done"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-004",
+      "statement": "An unreachable head endpoint exits 3 with code head_unavailable and never reports DONE.",
+      "tests": [
+        "tests/test_rails_tick.py::test_unreachable_head_is_degraded_and_never_done"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-005",
+      "statement": "A head whose completeness is partial exits 3 with code head_incomplete and never reports DONE.",
+      "tests": [
+        "tests/test_rails_tick.py::test_partial_head_completeness_is_degraded_and_never_done"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-006",
+      "statement": "A refused source exits 2 with its code and neither creates nor touches the ledger.",
+      "tests": [
+        "tests/test_rails_tick.py::test_refused_source_advances_nothing"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-007",
+      "statement": "DONE is printed at most once per (head, cursor) pair: the first tick reports DONE and printed true, a replay at the same pair reports printed false and does not announce DONE again.",
+      "tests": [
+        "tests/test_rails_tick.py::test_done_prints_once_per_head_and_cursor"
+      ],
+      "verification": "test"
+    }
+  ],
+  "authorization": {
+    "human_gates": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish"
+    ],
+    "not_authorized": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish",
+      "restart",
+      "force-push",
+      "branch deletion",
+      "edit approved tests"
+    ]
+  },
+  "contract_version": "acdd/1",
+  "evidence_required": [
+    "red",
+    "green",
+    "review"
+  ],
+  "id": "perf-p1-rails-tick",
+  "interfaces": [
+    {
+      "change": "add",
+      "kind": "module",
+      "name": "bundlebees_plugin.rails_tick",
+      "notes": "One-tick no-agent entry point and the pure decide() rule; REMAINING_FLOOR = 50000."
+    },
+    {
+      "change": "add",
+      "kind": "cli",
+      "name": "python -m bundlebees_plugin.rails_tick",
+      "notes": "--ledger, --state-dir, --head-url, repeatable --source, optional transport flags. One JSON line; exit 0/2/3."
+    }
+  ],
+  "outcome": {
+    "observable_behavior": [
+      "a configured cron line can run one rails tick with no Hermes session and no installation defaults",
+      "an unreachable or incomplete head degrades with a code instead of a settled success",
+      "a replay at the same head and cursor does not announce DONE twice"
+    ],
+    "summary": "PERF-P1: port the ingest decision rule and the one-tick preflight into bundlebees as a supported no-agent entry point. The existing ingest is called unchanged, so ownership, lock, cursor and validator guarantees are inherited."
+  },
+  "risk": {
+    "blast_radius": "the scheduled ingest tick that fills the Rails ledger",
+    "reasons": [
+      "a wrong decision could report DONE for an incomplete export",
+      "the entry point is wired into an unattended timer"
+    ],
+    "tier": "medium"
+  },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/rails_tick.py"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      ".github/**",
+      "bundlebees_plugin/rails_ingest.py"
+    ],
+    "read_only": [
+      ".github/workflows/ci.yml",
+      "pyproject.toml",
+      "bundlebees_plugin/rails_ingest.py"
+    ],
+    "test_files": [
+      "tests/test_rails_tick.py"
+    ]
+  },
+  "source_rev": "d900854aa04933ff76e7520224f42de2b53256d1",
+  "tdd": {
+    "applicable": true
+  },
+  "title": "PERF-P1: rails tick as a deterministic, configured no-agent step",
+  "verification": {
+    "commands": [
+      "env -u PYTHONPATH -u VIRTUAL_ENV python3 -m pytest -q -p no:cacheprovider tests",
+      "env -u PYTHONPATH -u VIRTUAL_ENV python3 -m pytest -q -p no:cacheprovider tests/test_rails_tick.py"
+    ],
+    "independent": true,
+    "integration": true
+  },
+  "review": {
+    "status": "approved",
+    "approved_by": "Kyle: approved: perf-p1-rails-tick 2dc3c59d146369c5638d1c20c91242f098d549a9312c8e0c1472d77c9a98a206 (RED d900854aa04933ff76e7520224f42de2b53256d1 on red/perf-p1-rails-tick) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
+    "approved_at": "2026-12-03T00:49:19Z",
+    "contract_sha256": "2dc3c59d146369c5638d1c20c91242f098d549a9312c8e0c1472d77c9a98a206",
+    "test_collection": {
+      "manifest_sha256": "04ad314c7f420636002e4eb14269b01036abf8c2725a8d14d199d259f2c8d16d",
+      "source_rev": "d900854aa04933ff76e7520224f42de2b53256d1",
+      "collected": 17
+    }
+  }
+}
