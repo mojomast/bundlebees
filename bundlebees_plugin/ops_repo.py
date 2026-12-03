@@ -182,7 +182,6 @@ def probe_git_repository(path: Path) -> str | None:
         completed = subprocess.run(
             ["git", "-C", os.fspath(path), "rev-parse", "--show-toplevel"],
             capture_output=True,
-            text=True,
             timeout=10,
             check=False,
             env=_git_environment(),
@@ -194,9 +193,12 @@ def probe_git_repository(path: Path) -> str | None:
         return "git_unavailable"
     if completed.returncode != 0:
         return "not_a_git_repo"
-    toplevel = (completed.stdout or "").strip()
-    if not toplevel:
+    raw = completed.stdout or b""
+    if raw.endswith(b"\n"):
+        raw = raw[:-1]
+    if not raw:
         return "not_a_git_repo"
+    toplevel = os.fsdecode(raw)
     # a subdirectory of another repository is not the requested repository
     if os.path.realpath(toplevel) != os.path.realpath(path):
         return "not_a_git_repo"
@@ -343,6 +345,17 @@ def resolve_repo(
     return _resolve_repo_name(repo, config_path)
 
 
+_PORCELAIN_CODES = frozenset(" MTADRCU?!")
+
+
+def _porcelain_record_ok(line: str) -> bool:
+    """A record is ``XY<space><path>`` with known codes and a non-empty path."""
+
+    if len(line) < 4 or line[2] != " ":
+        return False
+    return line[0] in _PORCELAIN_CODES and line[1] in _PORCELAIN_CODES
+
+
 def porcelain_modified_count(text: str) -> int:
     """Count paths with ``M`` in either porcelain status column.
 
@@ -359,10 +372,10 @@ def porcelain_modified_count(text: str) -> int:
     for line in text.splitlines():
         if not line:
             continue
-        if len(line) < 3 or line[2] != " ":
+        if not _porcelain_record_ok(line):
             raise ValueError(
                 f"malformed porcelain status record {line!r}: expected a two-column "
-                "status followed by a space"
+                "porcelain status, a space and a non-empty path"
             )
         if "M" in line[:2]:
             count += 1
