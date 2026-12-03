@@ -24,6 +24,13 @@ GATEWAY_EXECUTABLE = "hermes-gateway"
 
 _MAP_KEYS = frozenset({"version", "repos"})
 _MAP_VERSION = 1
+_GIT_SELECTION_VARIABLES = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_CEILING_DIRECTORIES",
+)
 
 
 class ConfigRefused(Exception):
@@ -50,13 +57,8 @@ def _refusal(
     }
 
 
-def load_repo_map(config_path: str | os.PathLike[str] | None) -> dict[str, str]:
-    """Read a repository map and return its ``repos`` mapping.
-
-    The document is a JSON object with exactly two admitted top-level keys:
-    ``version`` (the integer 1) and ``repos`` (a mapping of repository name to
-    an absolute local path).  An unknown key is refused by name.
-    """
+def _read_map_document(config_path: str | os.PathLike[str] | None) -> Mapping[Any, Any]:
+    """Read ``config_path`` as a JSON object, refusing anything else."""
 
     if config_path is None or str(config_path) == "":
         raise ConfigRefused("a repository map path is required")
@@ -65,6 +67,10 @@ def load_repo_map(config_path: str | os.PathLike[str] | None) -> dict[str, str]:
         raw = Path(config_path).read_text(encoding="utf-8")
     except OSError as exc:
         raise ConfigRefused(f"repository map {config_path} could not be read: {exc}") from None
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise ConfigRefused(
+            f"repository map {config_path} is not valid UTF-8 text: {exc}"
+        ) from None
 
     try:
         document = json.loads(raw)
@@ -73,7 +79,10 @@ def load_repo_map(config_path: str | os.PathLike[str] | None) -> dict[str, str]:
 
     if not isinstance(document, Mapping):
         raise ConfigRefused(f"repository map {config_path} must be a JSON object")
+    return document
 
+
+def _check_admitted_keys(config_path: Any, document: Mapping[Any, Any]) -> None:
     unknown = sorted(str(key) for key in document if key not in _MAP_KEYS)
     if unknown:
         names = ", ".join(repr(key) for key in unknown)
@@ -82,14 +91,36 @@ def load_repo_map(config_path: str | os.PathLike[str] | None) -> dict[str, str]:
             f"admitted keys are {', '.join(sorted(_MAP_KEYS))}"
         )
 
-    version = document.get("version")
-    if version != _MAP_VERSION:
+
+def _check_version(config_path: Any, document: Mapping[Any, Any]) -> None:
+    if "version" not in document:
+        raise ConfigRefused(
+            f"repository map {config_path} is missing required key 'version'"
+        )
+    version = document["version"]
+    if type(version) is not int or version != _MAP_VERSION:  # noqa: E721 - bool is not 1
         raise ConfigRefused(
             f"repository map {config_path} has unsupported version {version!r}; "
-            f"version must be {_MAP_VERSION}"
+            f"version must be the integer {_MAP_VERSION}"
         )
 
-    repos = document.get("repos", {})
+
+def _check_repository_path(config_path: Any, name: str, value: Any) -> str:
+    if not isinstance(value, str) or not value:
+        raise ConfigRefused(
+            f"repository map {config_path} repository {name!r} must map to a path string"
+        )
+    if not os.path.isabs(value):
+        raise ConfigRefused(
+            f"repository map {config_path} repository {name!r} path must be absolute"
+        )
+    return value
+
+
+def _check_repositories(config_path: Any, document: Mapping[Any, Any]) -> dict[str, str]:
+    if "repos" not in document:
+        raise ConfigRefused(f"repository map {config_path} is missing required key 'repos'")
+    repos = document["repos"]
     if not isinstance(repos, Mapping):
         raise ConfigRefused(f"repository map {config_path} field 'repos' must be an object")
 
@@ -99,19 +130,43 @@ def load_repo_map(config_path: str | os.PathLike[str] | None) -> dict[str, str]:
             raise ConfigRefused(
                 f"repository map {config_path} has a non-string repository name"
             )
-        if not isinstance(value, str) or not value:
-            raise ConfigRefused(
-                f"repository map {config_path} repository {name!r} must map to a path string"
-            )
-        if not os.path.isabs(os.path.expanduser(value)):
-            raise ConfigRefused(
-                f"repository map {config_path} repository {name!r} path must be absolute"
-            )
-        resolved[name] = value
+        resolved[name] = _check_repository_path(config_path, name, value)
     return resolved
 
 
-def _git_repository(path: Path) -> bool:
+def load_repo_map(config_path: str | os.PathLike[str] | None) -> dict[str, str]:
+    """Read a repository map and return its ``repos`` mapping.
+
+    The document is a JSON object with exactly two required top-level keys:
+    ``version`` (the integer 1, never ``true`` or ``1.0``) and ``repos`` (a
+    mapping of repository name to an absolute local path).  An unknown key is
+    refused by name, and a missing ``version`` or ``repos`` is refused rather
+    than defaulted.
+    """
+
+    document = _read_map_document(config_path)
+    _check_admitted_keys(config_path, document)
+    _check_version(config_path, document)
+    return _check_repositories(config_path, document)
+
+
+def _git_environment() -> dict[str, str]:
+    """The process environment without any repository-selection variable."""
+
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if key not in _GIT_SELECTION_VARIABLES
+    }
+
+
+def probe_git_repository(path: Path) -> str | None:
+    """Return ``None`` for a git repository, else a refusal code.
+
+    ``git_unavailable`` means the probe could not run at all (no git binary, a
+    timeout, or a spawn failure); ``not_a_git_repo`` means git ran and said no.
+    """
+
     try:
         completed = subprocess.run(
             ["git", "-C", os.fspath(path), "rev-parse", "--git-dir"],
@@ -119,48 +174,55 @@ def _git_repository(path: Path) -> bool:
             text=True,
             timeout=10,
             check=False,
+            env=_git_environment(),
         )
     except (OSError, subprocess.SubprocessError):
-        return False
-    return completed.returncode == 0
+        return "git_unavailable"
+    return None if completed.returncode == 0 else "not_a_git_repo"
 
 
 def _coerce_path(value: Any) -> str:
     try:
-        return os.fspath(value)
+        return os.fsdecode(value)
     except TypeError:
         return ""
 
 
 def _resolve_path(value: Any) -> dict[str, Any]:
     raw = _coerce_path(value)
-    if isinstance(raw, bytes):
-        raw = os.fsdecode(raw)
-    expanded = os.path.expanduser(raw) if isinstance(raw, str) else ""
-    if not expanded or not os.path.isabs(expanded):
+    # Absoluteness is judged on the supplied string, before any expansion, so
+    # a ``~``-relative path is refused instead of silently widened.
+    if not raw or not os.path.isabs(raw):
         return _refusal(
             "not_a_path",
             "path must be an absolute local directory; "
             "for a configured repository name use repo=<name>",
         )
 
-    candidate = Path(expanded)
+    candidate = Path(raw)
     if not candidate.exists():
         return _refusal(
             "path_not_found",
-            f"local path {expanded} does not exist; pass an existing directory "
+            f"local path {raw} does not exist; pass an existing directory "
             "or use repo=<name> for a configured repository",
         )
     if not candidate.is_dir():
         return _refusal(
             "not_a_path",
-            f"local path {expanded} is not a directory; "
+            f"local path {raw} is not a directory; "
             "pass a repository directory or use repo=<name>",
         )
-    if not _git_repository(candidate):
+    probe = probe_git_repository(candidate)
+    if probe == "git_unavailable":
+        return _refusal(
+            "git_unavailable",
+            f"git could not be run to inspect {raw}; "
+            "check that git is installed and responsive",
+        )
+    if probe is not None:
         return _refusal(
             "not_a_git_repo",
-            f"local path {expanded} is not a git repository; "
+            f"local path {raw} is not a git repository; "
             "pass a git repository directory or use repo=<name>",
         )
     return {"ok": True, "target": str(candidate.resolve())}
@@ -192,21 +254,12 @@ def _resolve_repo_name(
     return result
 
 
-def resolve_repo(
-    *,
-    path: Any = None,
-    repo: Any = None,
-    kind: str | None = None,
-    config_path: str | os.PathLike[str] | None = None,
-) -> dict[str, Any]:
-    """Resolve exactly one explicit target to a local repository path.
-
-    Supply either ``path`` (an absolute local directory) or ``repo`` (a name
-    present in ``config_path``'s map), never both.  ``kind``, when given, must
-    be one of ``ACCEPTED``'s target shapes.  The result is either
-    ``{"ok": True, "target": ...}`` or a structured refusal carrying
-    ``error``, ``detail`` and the accepted argument shapes.
-    """
+def _request_refusal(
+    path: Any,
+    repo: Any,
+    kind: str | None,
+) -> dict[str, Any] | None:
+    """Validate the argument shape, returning a refusal or ``None``."""
 
     if path is not None and repo is not None:
         return _refusal(
@@ -226,6 +279,36 @@ def resolve_repo(
             "name exactly one target: path=<absolute local path> or repo=<mapped name>",
         )
 
+    shape = "path" if path is not None else "repo"
+    if kind is not None and kind != shape:
+        return _refusal(
+            "bad_kind",
+            f"kind {kind!r} does not match the supplied {shape}= argument; "
+            f"use kind={shape}",
+        )
+    return None
+
+
+def resolve_repo(
+    *,
+    path: Any = None,
+    repo: Any = None,
+    kind: str | None = None,
+    config_path: str | os.PathLike[str] | None = None,
+) -> dict[str, Any]:
+    """Resolve exactly one explicit target to a local repository path.
+
+    Supply either ``path`` (an absolute local directory) or ``repo`` (a name
+    present in ``config_path``'s map), never both.  ``kind``, when given, must
+    be one of ``KINDS`` and must agree with the argument actually supplied.
+    The result is either ``{"ok": True, "target": ...}`` or a structured
+    refusal carrying ``error``, ``detail`` and the accepted argument shapes.
+    """
+
+    refusal = _request_refusal(path, repo, kind)
+    if refusal is not None:
+        return refusal
+
     if path is not None:
         return _resolve_path(path)
 
@@ -239,11 +322,27 @@ def resolve_repo(
 
 
 def porcelain_modified_count(text: str) -> int:
-    """Count paths with ``M`` in either porcelain status column."""
+    """Count paths with ``M`` in either porcelain status column.
+
+    The whole status string is validated, not just the matching lines: a
+    non-``str`` input is a ``TypeError``, and a non-empty record that is not a
+    two-column status field is a ``ValueError``.  A blank record (such as the
+    trailing line of a double-terminated string) is not a record at all.
+    """
+
+    if not isinstance(text, str):
+        raise TypeError(f"porcelain status text must be str, not {type(text).__name__}")
 
     count = 0
-    for line in str(text).splitlines():
-        if len(line) >= 2 and "M" in line[:2]:
+    for line in text.splitlines():
+        if not line:
+            continue
+        if len(line) < 3 or line[2] != " ":
+            raise ValueError(
+                f"malformed porcelain status record {line!r}: expected a two-column "
+                "status followed by a space"
+            )
+        if "M" in line[:2]:
             count += 1
     return count
 
@@ -251,10 +350,16 @@ def porcelain_modified_count(text: str) -> int:
 def is_gateway_process(argv: Iterable[str]) -> bool:
     """True iff the basename of ``argv[0]`` is the gateway executable."""
 
-    items = list(argv) if argv is not None else []
-    if not items:
+    if argv is None or isinstance(argv, (str, bytes)):
         return False
-    first = items[0]
+    try:
+        first = next(iter(argv), None)
+    except TypeError:
+        return False
     if not isinstance(first, (str, bytes, os.PathLike)):
         return False
-    return os.path.basename(os.fspath(first)) == GATEWAY_EXECUTABLE
+    try:
+        name = os.fsdecode(os.path.basename(os.fspath(first)))
+    except TypeError:
+        return False
+    return name == GATEWAY_EXECUTABLE
