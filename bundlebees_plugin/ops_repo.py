@@ -346,7 +346,7 @@ def resolve_repo(
 
 
 _PORCELAIN_PAIRS = frozenset({
-    "  ", " M", "M ", "MM", " T", "T ", "A ", "AM", "AD", " D", "MD",
+    " M", "M ", "MM", "MT", " T", "T ", "A ", "AM", "AD", " D", "D ", "MD",
     "R ", "RM", "RD", "C ", "CM", "??", "!!",
     "UU", "AA", "DD", "AU", "UA", "DU", "UD",
 })
