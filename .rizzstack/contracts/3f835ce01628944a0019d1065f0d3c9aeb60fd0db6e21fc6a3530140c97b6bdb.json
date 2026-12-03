@@ -1,0 +1,191 @@
+{
+ "acceptance_criteria": [
+  {
+   "id": "AC-001",
+   "statement": "A local path resolves; a repository name resolves only through the configured map; naming both at once is ambiguous_arguments.",
+   "tests": [
+    "tests/test_ops_repo_contract.py::test_both_arguments_is_ambiguous",
+    "tests/test_ops_repo_contract.py::test_local_path_is_accepted",
+    "tests/test_ops_repo_contract.py::test_mapped_repo_name_is_accepted"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-002",
+   "statement": "An owner/name string passed as a path is refused as not_a_path with a corrective hint naming repo=.",
+   "tests": [
+    "tests/test_ops_repo_contract.py::test_owner_slash_name_is_rejected_as_a_repo_identity"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-003",
+   "statement": "An unmapped repository name is never guessed; the refusal lists the mapped names.",
+   "tests": [
+    "tests/test_ops_repo_contract.py::test_unknown_repo_name_is_not_guessed"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-004",
+   "statement": "A missing path, a non-git directory and a bad kind are refused distinctly, each naming the accepted argument shapes.",
+   "tests": [
+    "tests/test_ops_repo_contract.py::test_bad_kind_is_refused",
+    "tests/test_ops_repo_contract.py::test_missing_path_is_actionable",
+    "tests/test_ops_repo_contract.py::test_non_git_directory_is_refused"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-005",
+   "statement": "Every refusal carries the same ACCEPTED shapes so a caller can correct itself from one response.",
+   "tests": [
+    "tests/test_ops_repo_contract.py::test_every_error_names_the_accepted_shapes"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-006",
+   "statement": "A path counts as modified when either porcelain column is `M`, whatever the other column holds; entries with no `M` in either column (`??`, `A `, ` D`, `D `, `AD`) do not count.",
+   "tests": [
+    "tests/test_ops_repo_contract.py::test_porcelain_modified_count_sees_a_worktree_modification[ M bundlebees_plugin/cli.py\\n-1]",
+    "tests/test_ops_repo_contract.py::test_porcelain_modified_count_sees_a_worktree_modification[M  bundlebees_plugin/cli.py\\n-1]",
+    "tests/test_ops_repo_contract.py::test_porcelain_modified_count_sees_a_worktree_modification[MM bundlebees_plugin/cli.py\\n-1]",
+    "tests/test_ops_repo_contract.py::test_porcelain_modified_count_sees_a_worktree_modification[ M a.py\\n?? b.py\\n-1]",
+    "tests/test_ops_repo_contract.py::test_porcelain_modified_count_sees_a_worktree_modification[A  c.py\\n D d.py\\n-0]",
+    "tests/test_ops_repo_contract.py::test_porcelain_modified_count_sees_a_worktree_modification[ D d.py\\n-0]",
+    "tests/test_ops_repo_contract.py::test_porcelain_modified_count_sees_a_worktree_modification[-0]",
+    "tests/test_ops_repo_contract.py::test_porcelain_modified_count_sees_a_worktree_modification[AM a.py\\n-1]",
+    "tests/test_ops_repo_contract.py::test_porcelain_modified_count_sees_a_worktree_modification[MD a.py\\n-1]"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-007",
+   "statement": "A gateway process is classified by argv[0] only; the gateway phrase inside a shell command or another program's arguments is not a gateway.",
+   "tests": [
+    "tests/test_ops_repo_contract.py::test_process_classification_uses_argv0_not_a_command_substring[argv0-True]",
+    "tests/test_ops_repo_contract.py::test_process_classification_uses_argv0_not_a_command_substring[argv1-True]",
+    "tests/test_ops_repo_contract.py::test_process_classification_uses_argv0_not_a_command_substring[argv2-False]",
+    "tests/test_ops_repo_contract.py::test_process_classification_uses_argv0_not_a_command_substring[argv3-False]",
+    "tests/test_ops_repo_contract.py::test_process_classification_uses_argv0_not_a_command_substring[argv4-False]"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-008",
+   "statement": "The repository map admits only its known keys; an arbitrary key is refused with ConfigRefused naming it.",
+   "tests": [
+    "tests/test_ops_repo_contract.py::test_config_allowlist_refuses_an_arbitrary_key"
+   ],
+   "verification": "test"
+  }
+ ],
+ "authorization": {
+  "human_gates": [
+   "merge",
+   "tag",
+   "release",
+   "deploy",
+   "publish"
+  ],
+  "not_authorized": [
+   "merge",
+   "tag",
+   "release",
+   "deploy",
+   "publish",
+   "restart",
+   "force-push",
+   "branch deletion",
+   "edit approved tests"
+  ]
+ },
+ "contract_version": "acdd/1",
+ "evidence_required": [
+  "red",
+  "green",
+  "review"
+ ],
+ "id": "perf-p2-ops-repo",
+ "interfaces": [
+  {
+   "change": "add",
+   "kind": "function",
+   "name": "bundlebees_plugin.ops_repo.resolve_repo",
+   "notes": "resolve_repo(*, path, repo, kind, config_path) -> ok/target or ok=false + error + accepted (+ mapped)."
+  },
+  {
+   "change": "add",
+   "kind": "function",
+   "name": "bundlebees_plugin.ops_repo.load_repo_map",
+   "notes": "Reads {'version':1,'repos':{name:abs path}}; unknown top-level key raises ConfigRefused."
+  },
+  {
+   "change": "add",
+   "kind": "function",
+   "name": "bundlebees_plugin.ops_repo.porcelain_modified_count",
+   "notes": "Counts paths whose status contains M."
+  },
+  {
+   "change": "add",
+   "kind": "function",
+   "name": "bundlebees_plugin.ops_repo.is_gateway_process",
+   "notes": "True iff basename(argv[0]) is the gateway executable."
+  }
+ ],
+ "outcome": {
+  "observable_behavior": [
+   "an invalid tool argument is refused with the accepted shapes instead of amplifying into a recovery loop",
+   "repository identity resolves only through configuration, never by guessing an owner/name string",
+   "a worktree modification and a gateway process are classified by the rules the reports claimed, with tests at source"
+  ],
+  "summary": "PERF-P2: typed operational primitives in a bundlebees core module \u2014 explicit path/repo types, a configured repository map with an allowlisted schema, structured refusals, and the two classification defects (porcelain counting, argv[0] process identity) pinned by tests."
+ },
+ "risk": {
+  "blast_radius": "read-only operational tooling used by the coordinator and reviewers",
+  "reasons": [
+   "argument ambiguity previously caused expensive recovery loops",
+   "a guessed repository identity can read or report the wrong repository"
+  ],
+  "tier": "medium"
+ },
+ "scope": {
+  "assigned_files": [
+   "bundlebees_plugin/ops_repo.py"
+  ],
+  "prohibited": [
+   "CHANGELOG.md",
+   ".rizzstack/**",
+   ".github/**"
+  ],
+  "read_only": [
+   ".github/workflows/ci.yml",
+   "pyproject.toml"
+  ],
+  "test_files": [
+   "tests/test_ops_repo_contract.py"
+  ]
+ },
+ "source_rev": "f97069f83bbd7c9cadee6cfb43233220115eafa4",
+ "targets": [
+  {
+   "base": "af6781eea02c40669df95b139f03ab400ec04acd",
+   "red": "f97069f83bbd7c9cadee6cfb43233220115eafa4",
+   "red_branch": "red/perf-p2-ops-repo-r3",
+   "repo": "mojomast/bundlebees"
+  }
+ ],
+ "tdd": {
+  "applicable": true
+ },
+ "title": "PERF-P2: typed operational primitives and repository resolution",
+ "verification": {
+  "commands": [
+   "env -u PYTHONPATH -u VIRTUAL_ENV python3 -m pytest -q -p no:cacheprovider tests",
+   "env -u PYTHONPATH -u VIRTUAL_ENV python3 -m pytest -q -p no:cacheprovider tests/test_ops_repo_contract.py"
+  ],
+  "independent": true,
+  "integration": true
+ }
+}
