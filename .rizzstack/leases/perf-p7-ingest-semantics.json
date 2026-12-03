@@ -1,0 +1,44 @@
+{
+  "branch": "feat/perf-p7-ingest-semantics",
+  "contract_id": "perf-p7-ingest-semantics",
+  "contract_sha256": "57278900d50b7a2931d346a0e3bc5b76d406180b5b99c662073476f501a30d47",
+  "derived_from": {
+    "approved_at": "2026-12-03T17:25:45Z",
+    "approved_by": "Kyle: approved: perf-p7-ingest-semantics 57278900d50b7a2931d346a0e3bc5b76d406180b5b99c662073476f501a30d47 (RED 47a2b822bceb8ade8e49b0d7cdaacf95d2e860d1 on red/perf-p7-ingest-semantics-r2) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
+    "contract": ".rizzstack/contracts/57278900d50b7a2931d346a0e3bc5b76d406180b5b99c662073476f501a30d47.json"
+  },
+  "id": "perf-p7-ingest-semantics",
+  "lease_version": "rizzstack.lease/1",
+  "review": {
+    "approved_at": "2026-12-03T17:25:45Z",
+    "approved_by": "Kyle: approved: perf-p7-ingest-semantics 57278900d50b7a2931d346a0e3bc5b76d406180b5b99c662073476f501a30d47 (RED 47a2b822bceb8ade8e49b0d7cdaacf95d2e860d1 on red/perf-p7-ingest-semantics-r2) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
+    "note": "contract_sha256 names the approved frozen contract; scope and source_rev are its verbatim scope",
+    "status": "frozen"
+  },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/rails_ingest.py",
+      "bundlebees_plugin/rails_tick.py",
+      "contrib/systemd/bundlebees-rails-ingest.service",
+      "docs/RAILS.md",
+      "README.md"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      ".github/**"
+    ],
+    "read_only": [
+      ".github/workflows/ci.yml",
+      "pyproject.toml"
+    ],
+    "test_files": [
+      "tests/test_rails_ingest_completeness.py",
+      "tests/test_rails_tick_page_cap.py",
+      "tests/test_rails_tick.py"
+    ]
+  },
+  "slice": "perf-p7-ingest-semantics",
+  "source_rev": "47a2b822bceb8ade8e49b0d7cdaacf95d2e860d1",
+  "verify_sha": "47a2b822bceb8ade8e49b0d7cdaacf95d2e860d1"
+}
