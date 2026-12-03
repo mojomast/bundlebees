@@ -165,6 +165,14 @@
     ]
   },
   "source_rev": "79553f9eef6d33745c8377ad4d9a19acab73dbc1",
+  "targets": [
+    {
+      "base": "af6781eea02c40669df95b139f03ab400ec04acd",
+      "red": "79553f9eef6d33745c8377ad4d9a19acab73dbc1",
+      "red_branch": "red/perf-p2-ops-repo",
+      "repo": "mojomast/bundlebees"
+    }
+  ],
   "tdd": {
     "applicable": true
   },
