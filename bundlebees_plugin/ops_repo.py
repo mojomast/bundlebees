@@ -346,27 +346,30 @@ def resolve_repo(
 
 
 _UNMERGED_PAIRS = frozenset({"DD", "AU", "UD", "UA", "DU", "AA", "UU"})
-_NEVER_EMITTED = frozenset({"  ", "DM"})
 
 
 def _porcelain_record_ok(line: str) -> bool:
-    """A record is a porcelain v1 ``XY`` pair, a space and a non-empty path.
+    """A record is a valid porcelain v1 ``XY`` combination, a space and a path.
 
-    The matrix is ``X`` in ``MTADRC`` (or a blank column) and ``Y`` in ``MTD``
-    (or blank), which covers every staged state combined with every worktree
-    state including ``RM``/``RC``/``RD``/``MT``/``TM``/``TD``/``AT``; plus
-    intent-to-add `` A``, untracked ``??``, ignored ``!!``, and the seven
-    unmerged pairs. Blank and ``DM`` are never emitted and refuse.
+    * a blank index column carries a worktree state: `` M``, `` T``, `` D``, `` R``;
+    * a staged add/modify/rename/copy/type-change may also carry a worktree
+      state: ``MTADRC`` x `` MTD``;
+    * a staged deletion (``D ``) has no worktree entry, so ``DM``/``DT`` never occur;
+    * intent-to-add `` A``, untracked ``??``, ignored ``!!``, and the seven
+      unmerged pairs stand alone; a blank pair is not a record.
     """
 
     if len(line) < 4 or line[2] != " ":
         return False
     pair = line[:2]
-    if pair in _NEVER_EMITTED:
-        return False
-    if pair in (" A", "??", "!!") or pair in _UNMERGED_PAIRS:
+    x, y = pair[0], pair[1]
+    if pair in ("??", "!!") or pair in _UNMERGED_PAIRS:
         return True
-    return pair[0] in " MTADRC" and pair[1] in " MTD"
+    if x == " ":
+        return y in " MTDR"
+    if x == "D":
+        return y == " "
+    return x in "MTARC" and y in " MTD"
 
 
 def porcelain_modified_count(text: str) -> int:
