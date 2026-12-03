@@ -263,18 +263,40 @@ def _marker_path(state_dir: str) -> Path:
     return Path(state_dir) / _MARKER_NAME
 
 
-def _marker_fields(marker) -> tuple[str, str | None] | None:
-    """The marker's (head, cursor), or ``None`` when the stored shape is wrong."""
+_ANNOUNCED_KEEP = 8
+
+
+def _pair(entry) -> tuple[str, str] | None:
+    if not isinstance(entry, dict):
+        return None
+    head, cursor = entry.get("head"), entry.get("cursor")
+    if not isinstance(head, str) or not head:
+        return None
+    if not isinstance(cursor, str) or not cursor:
+        return None
+    return head, cursor
+
+
+def _announced_pairs(marker) -> list[tuple[str, str]] | None:
+    announced = marker.get("announced")
+    if not isinstance(announced, list) or not announced:
+        return None
+    pairs = [_pair(entry) for entry in announced]
+    if any(pair is None for pair in pairs):
+        return None
+    return pairs
+
+
+def _marker_pairs(marker) -> list[tuple[str, str]] | None:
+    """The announced (head, cursor) pairs a marker records, or ``None`` if malformed."""
 
     if not isinstance(marker, dict):
         return None
-    stored_head = marker.get("head")
-    stored_cursor = marker.get("cursor")
-    if not isinstance(stored_head, str) or not stored_head:
-        return None
-    if stored_cursor is not None and not isinstance(stored_cursor, str):
-        return None
-    return stored_head, stored_cursor
+    if "announced" in marker:
+        return _announced_pairs(marker)
+    # the one-pair shape written before the history existed, read as one entry
+    pair = _pair(marker)
+    return [pair] if pair is not None else None
 
 
 def _marker_state(state_dir: str, head: str, cursor: str | None) -> str:
@@ -288,20 +310,29 @@ def _marker_state(state_dir: str, head: str, cursor: str | None) -> str:
         return "absent"
     except (OSError, ValueError, RecursionError):
         return "unreadable"
-    fields = _marker_fields(marker)
-    if fields is None:
+    pairs = _marker_pairs(marker)
+    if pairs is None:
         return "unreadable"
-    if fields == (head, cursor):
-        return "same"
-    return "different"
+    return "same" if (head, cursor) in pairs else "different"
 
 
 def _remember(state_dir: str, head: str, cursor: str | None) -> None:
     directory = Path(state_dir)
+    try:
+        with open(_marker_path(state_dir), "r", encoding="utf-8") as handle:
+            existing = json.load(handle)
+    except (OSError, ValueError, RecursionError):
+        existing = None
+    pairs = _marker_pairs(existing) or []
+    pairs = [pair for pair in pairs if pair != (head, cursor)][-(_ANNOUNCED_KEEP - 1):]
+    pairs.append((head, cursor))
+    document = {
+        "announced": [{"head": pair[0], "cursor": pair[1]} for pair in pairs],
+    }
     fd, name = tempfile.mkstemp(prefix=".rails-tick-", dir=str(directory))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump({"head": head, "cursor": cursor}, handle, sort_keys=True)
+            json.dump(document, handle, sort_keys=True)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(name, _marker_path(state_dir))
