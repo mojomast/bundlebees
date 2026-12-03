@@ -57,6 +57,17 @@ def _refusal(
     }
 
 
+def _unique_pairs(pairs: list[tuple[Any, Any]]) -> dict[Any, Any]:
+    """Build an object, refusing a duplicate key instead of keeping the last."""
+
+    seen: set[Any] = set()
+    for key, _value in pairs:
+        if key in seen:
+            raise ValueError(f"duplicate key {key!r}")
+        seen.add(key)
+    return dict(pairs)
+
+
 def _read_map_document(config_path: str | os.PathLike[str] | None) -> Mapping[Any, Any]:
     """Read ``config_path`` as a JSON object, refusing anything else."""
 
@@ -73,7 +84,7 @@ def _read_map_document(config_path: str | os.PathLike[str] | None) -> Mapping[An
         ) from None
 
     try:
-        document = json.loads(raw)
+        document = json.loads(raw, object_pairs_hook=_unique_pairs)
     except (TypeError, ValueError) as exc:
         raise ConfigRefused(f"repository map {config_path} is not valid JSON: {exc}") from None
 
@@ -169,7 +180,7 @@ def probe_git_repository(path: Path) -> str | None:
 
     try:
         completed = subprocess.run(
-            ["git", "-C", os.fspath(path), "rev-parse", "--git-dir"],
+            ["git", "-C", os.fspath(path), "rev-parse", "--show-toplevel"],
             capture_output=True,
             text=True,
             timeout=10,
@@ -178,7 +189,18 @@ def probe_git_repository(path: Path) -> str | None:
         )
     except (OSError, subprocess.SubprocessError):
         return "git_unavailable"
-    return None if completed.returncode == 0 else "not_a_git_repo"
+    if completed.returncode < 0:
+        # killed by a signal: the probe did not run to a verdict
+        return "git_unavailable"
+    if completed.returncode != 0:
+        return "not_a_git_repo"
+    toplevel = (completed.stdout or "").strip()
+    if not toplevel:
+        return "not_a_git_repo"
+    # a subdirectory of another repository is not the requested repository
+    if os.path.realpath(toplevel) != os.path.realpath(path):
+        return "not_a_git_repo"
+    return None
 
 
 def _coerce_path(value: Any) -> str:
