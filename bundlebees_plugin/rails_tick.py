@@ -233,30 +233,39 @@ def _ledger_snapshot(connection: sqlite3.Connection) -> dict:
     return state
 
 
-def _ledger_cursor(path: str) -> str | None:
+def _ledger_cursor(path: str) -> tuple[str, str | None]:
+    """Read the ledger cursor tagged ``absent``, ``unreadable`` or ``ok``.
+
+    Only a missing ledger is ``absent``. Every other failure -- permissions, a
+    directory, an unreadable database or a snapshot that cannot be encoded --
+    is ``unreadable`` so the tick refuses instead of treating it as first use.
+    """
+
     ledger = Path(path)
     try:
-        if not ledger.is_file():
-            return None
-    except OSError:
-        return None
+        ledger.stat()
+    except FileNotFoundError:
+        return "absent", None
+    except Exception:
+        return "unreadable", None
     uri = "file:" + urllib.parse.quote(str(ledger)) + "?mode=ro"
+    connection = None
     try:
         connection = sqlite3.connect(uri, uri=True, timeout=5)
         connection.row_factory = sqlite3.Row
-    except sqlite3.Error:
-        return None
-    try:
-        return json.dumps(
-            _ledger_snapshot(connection), sort_keys=True, separators=(",", ":")
-        )
-    except sqlite3.Error:
-        return None
+        snapshot = _ledger_snapshot(connection)
+        cursor = json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
+    except FileNotFoundError:
+        return "absent", None
+    except Exception:
+        return "unreadable", None
     finally:
-        try:
-            connection.close()
-        except sqlite3.Error:
-            pass
+        if connection is not None:
+            try:
+                connection.close()
+            except sqlite3.Error:
+                pass
+    return "ok", cursor
 
 
 def _marker_path(state_dir: str) -> Path:
@@ -300,9 +309,14 @@ def _read_marker(state_dir: str) -> tuple[str, list[tuple[str, str]]]:
     """Read the marker once: ``absent`` (empty history), ``ok`` (pairs) or ``unreadable``."""
 
     path = _marker_path(state_dir)
-    # a dangling symlink is an existing but unusable marker, never "never announced"
-    if not os.path.lexists(path):
+    # lstat distinguishes a missing marker from every other failure, including
+    # a dangling symlink or an unreadable directory, which must never look absent
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
         return "absent", []
+    except OSError:
+        return "unreadable", []
     try:
         with open(path, "r", encoding="utf-8") as handle:
             marker = json.load(handle)
@@ -352,20 +366,29 @@ def _remember(state_dir: str, head: str, cursor: str | None, pairs) -> None:
         raise
 
 
-@contextlib.contextmanager
-def _state_lock(state_dir: str):
-    """Hold an exclusive lock for the whole check-and-update of the marker."""
+def _acquire_tick_lock(state_dir: str) -> int | None:
+    """Open the tick lock and take it without blocking; ``None`` if already held."""
 
     path = Path(state_dir) / _LOCK_NAME
-    handle = open(path, "a+", encoding="utf-8")
+    fd = os.open(str(path), os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        yield
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        return None
+    except OSError:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _release_tick_lock(fd: int) -> None:
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    except OSError:
+        pass
     finally:
-        try:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-        finally:
-            handle.close()
+        os.close(fd)
 
 
 def _print(doc: dict) -> None:
@@ -437,21 +460,20 @@ def _announce_done(args, head: str, cursor: str | None) -> tuple[dict, int] | No
     """Print DONE at most once per (head, cursor); ``None`` means not announced.
 
     ``cursor`` is the snapshot taken before the ingest ran, so the pair that is
-    recorded is the one this tick actually covered, and the marker check and
-    update happen under the lock.
+    recorded is the one this tick actually covered. The whole tick already holds
+    the state-dir lock, so the check and update are serialized.
     """
 
+    if not cursor or cursor == "{}":
+        return _degraded("state_unavailable", head)
     try:
-        with _state_lock(args.state_dir):
-            if not cursor or cursor == "{}":
-                return _degraded("state_unavailable", head)
-            state, pairs = _read_marker(args.state_dir)
-            if state == "unreadable":
-                return _degraded("state_unavailable", head)
-            if (head, cursor) in pairs:
-                return None
-            _remember(args.state_dir, head, cursor, pairs)
-            return {"printed": True}, EXIT_OK
+        state, pairs = _read_marker(args.state_dir)
+        if state == "unreadable":
+            return _degraded("state_unavailable", head)
+        if (head, cursor) in pairs:
+            return None
+        _remember(args.state_dir, head, cursor, pairs)
+        return {"printed": True}, EXIT_OK
     except OSError:
         return _degraded("state_unavailable", head)
 
@@ -465,12 +487,21 @@ def _ingest_failure(code: int, ingest: dict, head: str) -> tuple[dict, int]:
     return payload, label
 
 
-def _announce_cursor(args, cursor_before: str | None) -> str | None:
-    """The state this tick covered; a tick that started empty reads it after ingest."""
+def _announce_cursor(args, state: str, cursor: str | None) -> tuple[str, str | None]:
+    """The cursor this tick covered; only an absent ledger is re-read after ingest."""
 
-    if cursor_before and cursor_before != "{}":
-        return cursor_before
+    if state != "absent":
+        return state, cursor
     return _ledger_cursor(args.ledger)
+
+
+def _marker_announce(args, head: str, state: str, cursor: str | None):
+    """Announce DONE for the covered cursor, or ``None`` when already announced."""
+
+    state, cursor = _announce_cursor(args, state, cursor)
+    if state == "unreadable":
+        return _degraded("state_unavailable", head)
+    return _announce_done(args, head, cursor)
 
 
 def _tick(args) -> tuple[dict, int]:
@@ -481,7 +512,10 @@ def _tick(args) -> tuple[dict, int]:
     except _HeadRefused as exc:
         return _degraded(exc.code)
 
-    cursor_before = _ledger_cursor(args.ledger)
+    cursor_state, cursor_before = _ledger_cursor(args.ledger)
+    if cursor_state == "unreadable":
+        return _degraded("state_unavailable", head)
+
     code, ingest = _run_ingest(args)
     if code != EXIT_OK or ingest.get("ok") is not True:
         return _ingest_failure(code, ingest, head)
@@ -494,7 +528,7 @@ def _tick(args) -> tuple[dict, int]:
     decision = decide(has_more, imported, remaining)
     printed = False
     if decision == DONE:
-        announced = _announce_done(args, head, _announce_cursor(args, cursor_before))
+        announced = _marker_announce(args, head, cursor_state, cursor_before)
         if announced is not None:
             payload, label = announced
             if "error" in payload:
@@ -522,11 +556,24 @@ def main(argv=None) -> int:
         return EXIT_REFUSED
 
     try:
-        payload, code = _tick(args)
-    except Exception:
-        payload, code = _degraded("internal_error")
-    _print(payload)
-    return code
+        fd = _acquire_tick_lock(args.state_dir)
+    except OSError:
+        payload, code = _degraded("state_unavailable")
+        _print(payload)
+        return code
+    try:
+        if fd is None:
+            print('{"ok": true, "decision": "silent", "reason": "tick_running"}')
+            return EXIT_OK
+        try:
+            payload, code = _tick(args)
+        except Exception:
+            payload, code = _degraded("internal_error")
+        _print(payload)
+        return code
+    finally:
+        if fd is not None:
+            _release_tick_lock(fd)
 
 
 if __name__ == "__main__":
