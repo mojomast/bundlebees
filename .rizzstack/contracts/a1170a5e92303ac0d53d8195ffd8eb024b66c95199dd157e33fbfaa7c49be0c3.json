@@ -62,7 +62,7 @@
     },
     {
       "id": "AC-008",
-      "statement": "The shipped contrib/systemd/bundlebees-rails-ingest.service declares an effective [Service] SuccessExitStatus that includes 4 -- the last assignment in the section, an empty value resetting the list, comments and other sections ignored -- so a capped run does not mark the unit failed.",
+      "statement": "The shipped contrib/systemd/bundlebees-rails-ingest.service declares an effective [Service] SuccessExitStatus that includes 4 -- non-empty assignments accumulate and only an empty assignment clears the list, so no later assignment and no textual decoy can drop it -- so a capped run does not mark the unit failed.",
       "tests": [
         "tests/test_rails_ingest_completeness.py::test_the_shipped_systemd_unit_treats_a_capped_run_as_success"
       ],
@@ -146,7 +146,7 @@
     {
       "id": "AC-017",
       "regression": true,
-      "statement": "The effective-setting parse that AC-008 relies on is not satisfiable by text that systemd would ignore: a SuccessExitStatus in [Unit] or in a comment does not count, a later assignment replaces an earlier one, and an empty assignment resets the list, so a unit that mentions 4 and then overrides it to 0 fails AC-008.",
+      "statement": "The effective-setting parse that AC-008 relies on is not satisfiable by text that systemd would ignore: a SuccessExitStatus in [Unit] or in a comment does not count, non-empty assignments accumulate so a later 0 does not drop an earlier 4, and an empty assignment clears the list, so a unit whose list is cleared before 4 is added fails AC-008.",
       "tests": [
         "tests/test_rails_ingest_completeness.py::test_a_success_exit_status_hidden_in_a_comment_or_another_section_does_not_count"
       ],
@@ -212,7 +212,7 @@
       "notes": "Records the four exit codes, the page_cap code, the tick's mapping of exit 4 to backlog, and the unit's SuccessExitStatus=4."
     }
   ],
-  "notes": "r6 answers the two blocking findings on lease PR #361 at 940a966 and the review at 3e632d1. (1) The RED is one tests-only commit directly on the declared base 5dfb0c87: b4e7225 on red/perf-p7-ingest-semantics-r7, +673 in the two cited files, no other path touched. The draft predecessor 8df7a41a (RED d0ff1a3, branch red/perf-p7-ingest-semantics-r6) is superseded before approval: its AC-014 rows asserted only a degraded exit, so a validator that let a bad entry through still degraded later on a missing ledger and the wrong path survived. That branch and RED stay, uncited. (2) AC-016 requires the exit-4 report's source set to equal the requested set, so an unrequested source cannot supply the only page_cap entry; the full matrix (missing, extra, cap only on an extra, empty, malformed, all-complete-but-exit-4, all-complete two sources, renamed, exact set) is pinned as one parametrized table plus three named tests. AC-008 pins the effective [Service] SuccessExitStatus (last assignment wins, empty resets, comments and other sections ignored); AC-017 guards that parse and is a regression row. AC-014 is now behavioural rather than a regression row because the exact refusal code for a malformed bounded report is new: before P7 exit 4 was a hard failure. Unchanged: a capped run can never resolve to DONE and the floor does not apply to it (AC-004/AC-005); a report with no page_cap entry is refused (AC-013). Scope unchanged: rails_tick.py, rails_ingest.py, the shipped unit with SuccessExitStatus=4, docs/RAILS.md, README.md. Tick exit codes stay 0/2/3. tests/test_rails_tick.py is P1's suite, cited by AC-012 and frozen, not edited. Predecessors r2 (57278900), r3 (15a6df4b), r4 (5595cc93) were never merged; their REDs stay on their branches, uncited by this lease; supersedes is empty because none is resolvable in the head tree.",
+  "notes": "r7 is r6 with the systemd list semantics corrected, after the host's blocking finding at lease PR #361 head cac41b6. (1) AC-008 and AC-017 said the last assignment wins; systemd accumulates non-empty assignments and clears the list only on an empty assignment (systemd.exec: SuccessExitStatus= takes a list of exit statuses; the empty string resets it). Verified on this host with systemd 255: SuccessExitStatus=4 then =0 shows as `0 4`; =4 then an empty assignment then =0 shows as `0`. (2) The RED is one tests-only commit directly on the declared base 5dfb0c87: 5008e35 on red/perf-p7-ingest-semantics-r8, +684 in the two cited files, no other path touched. It is r6's RED (b4e7225) with the effective-setting helper corrected and its decoy case extended with an accumulation case and an explicit reset case; the last-wins helper is killed by the new test. The r6 RED and contract (8ab5d9b8) stay, uncited. (3) AC-014 pins source_incomplete where the report is read and is a behavioural row; AC-016 requires the exit-4 report's source set to equal the requested set, with the full matrix (missing, extra, cap only on an extra, empty, malformed, all-complete-but-exit-4, all-complete two sources, renamed, exact set) pinned as one parametrized table plus three named tests. Everything else is unchanged from r6.",
   "outcome": {
     "observable_behavior": [
       "a timer that caps its pages no longer reports success while work is still pending",
@@ -259,13 +259,13 @@
       "tests/test_rails_tick.py"
     ]
   },
-  "source_rev": "b4e7225fec9279c7456e66cc4ca08b9647e83323",
+  "source_rev": "5008e35869631cb6c662b98aa23d84afe0b2af36",
   "supersedes": [],
   "targets": [
     {
       "base": "5dfb0c8731d2243fdc789958a641713d61fbc6bf",
-      "red": "b4e7225fec9279c7456e66cc4ca08b9647e83323",
-      "red_branch": "red/perf-p7-ingest-semantics-r7",
+      "red": "5008e35869631cb6c662b98aa23d84afe0b2af36",
+      "red_branch": "red/perf-p7-ingest-semantics-r8",
       "repo": "mojomast/bundlebees"
     }
   ],
@@ -283,12 +283,12 @@
   },
   "review": {
     "status": "approved",
-    "approved_by": "Kyle: approved: perf-p7-ingest-semantics 8ab5d9b8e80baff1ccf48622eca0f54e0f2cfbedf897bf12b167fd88c77baf1c (RED b4e7225fec9279c7456e66cc4ca08b9647e83323 on red/perf-p7-ingest-semantics-r7) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
-    "approved_at": "2026-12-03T21:02:15Z",
-    "contract_sha256": "8ab5d9b8e80baff1ccf48622eca0f54e0f2cfbedf897bf12b167fd88c77baf1c",
+    "approved_by": "Kyle: approved: perf-p7-ingest-semantics a1170a5e92303ac0d53d8195ffd8eb024b66c95199dd157e33fbfaa7c49be0c3 (RED 5008e35869631cb6c662b98aa23d84afe0b2af36 on red/perf-p7-ingest-semantics-r8) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
+    "approved_at": "2026-12-03T21:33:04Z",
+    "contract_sha256": "a1170a5e92303ac0d53d8195ffd8eb024b66c95199dd157e33fbfaa7c49be0c3",
     "test_collection": {
-      "manifest_sha256": "a56bd6b63685e5d4591f969fdaafdba45f0f99ef82228141730d7a06dbb02a64",
-      "source_rev": "b4e7225fec9279c7456e66cc4ca08b9647e83323",
+      "manifest_sha256": "ce683a7a8aee66b281ae5fea0cda2d5d67de3fbc68db357798417fa20c0a1db9",
+      "source_rev": "5008e35869631cb6c662b98aa23d84afe0b2af36",
       "collected": 52
     }
   }
