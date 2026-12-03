@@ -345,23 +345,23 @@ def resolve_repo(
     return _resolve_repo_name(repo, config_path)
 
 
-_PORCELAIN_PAIRS = frozenset({
-    " M", "M ", "MM", "MT", " T", "T ", "A ", "AM", "AD", " D", "D ", "MD",
-    "R ", "RM", "RD", "C ", "CM", "??", "!!",
-    "UU", "AA", "DD", "AU", "UA", "DU", "UD",
-})
+_UNMERGED_PAIRS = frozenset({"DD", "AU", "UD", "UA", "DU", "AA", "UU"})
 
 
 def _porcelain_record_ok(line: str) -> bool:
-    """A record is ``XY<space><path>`` with a real porcelain pair and a path.
+    """A record is a real porcelain v1 ``XY`` pair, a space and a non-empty path.
 
-    ``?`` and ``!`` are only legal as the whole pair (untracked, ignored); a
-    mixed pair such as ``?!`` or ``?M`` is never emitted by git.
+    Ordinary records have ``X`` in `` MTADRC`` and ``Y`` in `` MTD``; unmerged
+    records are one of the seven conflict pairs; ``??`` and ``!!`` stand alone.
+    A blank pair is not a record (git never emits an unchanged path).
     """
 
     if len(line) < 4 or line[2] != " ":
         return False
-    return line[:2] in _PORCELAIN_PAIRS
+    pair = line[:2]
+    if pair in ("??", "!!") or pair in _UNMERGED_PAIRS:
+        return True
+    return pair[0] in " MTADRC" and pair[1] in " MTD"
 
 
 def porcelain_modified_count(text: str) -> int:
