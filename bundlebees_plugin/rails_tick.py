@@ -263,6 +263,20 @@ def _marker_path(state_dir: str) -> Path:
     return Path(state_dir) / _MARKER_NAME
 
 
+def _marker_fields(marker) -> tuple[str, str | None] | None:
+    """The marker's (head, cursor), or ``None`` when the stored shape is wrong."""
+
+    if not isinstance(marker, dict):
+        return None
+    stored_head = marker.get("head")
+    stored_cursor = marker.get("cursor")
+    if not isinstance(stored_head, str) or not stored_head:
+        return None
+    if stored_cursor is not None and not isinstance(stored_cursor, str):
+        return None
+    return stored_head, stored_cursor
+
+
 def _marker_state(state_dir: str, head: str, cursor: str | None) -> str:
     """Classify the marker: ``same``, ``different``, ``absent`` or ``unreadable``."""
 
@@ -274,9 +288,10 @@ def _marker_state(state_dir: str, head: str, cursor: str | None) -> str:
         return "absent"
     except (OSError, ValueError, RecursionError):
         return "unreadable"
-    if not isinstance(marker, dict):
+    fields = _marker_fields(marker)
+    if fields is None:
         return "unreadable"
-    if marker.get("head") == head and marker.get("cursor") == cursor:
+    if fields == (head, cursor):
         return "same"
     return "different"
 
@@ -349,17 +364,23 @@ def _source_entry_ok(entry) -> bool:
 
 
 def _summarize_sources(sources, requested) -> tuple[int, bool] | None:
-    """Validate complete coverage of every requested source; ``None`` if not."""
+    """Validate a complete, non-empty, well-typed source picture; ``None`` if not.
 
-    if not isinstance(sources, dict):
+    Every entry the ingest reported must be valid — a failed or malformed extra
+    entry is not ignorable evidence — and every requested name must be present.
+    Requested names are counted once, so a repeated ``--source`` cannot
+    double-count imports.
+    """
+
+    if not isinstance(sources, dict) or not sources:
         return None
-    wanted = list(requested)
-    for name in wanted:
-        if not _source_entry_ok(sources.get(name)):
-            return None
+    if not all(_source_entry_ok(entry) for entry in sources.values()):
+        return None
+    wanted = list(dict.fromkeys(requested))
+    missing = [name for name in wanted if name not in sources]
+    if missing:
+        return None
     entries = [sources[name] for name in wanted] if wanted else list(sources.values())
-    if not wanted and not all(_source_entry_ok(entry) for entry in entries):
-        return None
     imported = sum(entry["imported"] for entry in entries)
     has_more = any(entry["has_more"] for entry in entries)
     return imported, has_more
@@ -376,11 +397,13 @@ def _degraded(code: str, head: str | None = None) -> tuple[dict, int]:
 def _announce_done(args, head: str) -> tuple[dict, int] | None:
     """Print DONE at most once per (head, cursor); ``None`` means not announced."""
 
-    cursor = _ledger_cursor(args.ledger)
-    if not cursor or cursor == "{}":
-        return _degraded("state_unavailable", head)
     try:
         with _state_lock(args.state_dir):
+            # the cursor is sampled inside the lock: an older observation can
+            # never overwrite a newer marker
+            cursor = _ledger_cursor(args.ledger)
+            if not cursor or cursor == "{}":
+                return _degraded("state_unavailable", head)
             state = _marker_state(args.state_dir, head, cursor)
             if state == "unreadable":
                 return _degraded("state_unavailable", head)
