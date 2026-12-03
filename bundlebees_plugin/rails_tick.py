@@ -299,11 +299,13 @@ def _marker_pairs(marker) -> list[tuple[str, str]] | None:
 def _read_marker(state_dir: str) -> tuple[str, list[tuple[str, str]]]:
     """Read the marker once: ``absent`` (empty history), ``ok`` (pairs) or ``unreadable``."""
 
-    try:
-        with open(_marker_path(state_dir), "r", encoding="utf-8") as handle:
-            marker = json.load(handle)
-    except FileNotFoundError:
+    path = _marker_path(state_dir)
+    # a dangling symlink is an existing but unusable marker, never "never announced"
+    if not os.path.lexists(path):
         return "absent", []
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            marker = json.load(handle)
     except (OSError, ValueError, RecursionError):
         return "unreadable", []
     pairs = _marker_pairs(marker)
@@ -337,6 +339,11 @@ def _remember(state_dir: str, head: str, cursor: str | None, pairs) -> None:
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(name, _marker_path(state_dir))
+        directory_fd = os.open(str(directory), os.O_RDONLY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
     except BaseException:
         try:
             os.unlink(name)
@@ -426,14 +433,16 @@ def _degraded(code: str, head: str | None = None) -> tuple[dict, int]:
     return payload, EXIT_DEGRADED
 
 
-def _announce_done(args, head: str) -> tuple[dict, int] | None:
-    """Print DONE at most once per (head, cursor); ``None`` means not announced."""
+def _announce_done(args, head: str, cursor: str | None) -> tuple[dict, int] | None:
+    """Print DONE at most once per (head, cursor); ``None`` means not announced.
+
+    ``cursor`` is the snapshot taken before the ingest ran, so the pair that is
+    recorded is the one this tick actually covered, and the marker check and
+    update happen under the lock.
+    """
 
     try:
         with _state_lock(args.state_dir):
-            # cursor and marker are both read under the lock: an older observation
-            # cannot overwrite a newer marker, and the writer cannot lose the history
-            cursor = _ledger_cursor(args.ledger)
             if not cursor or cursor == "{}":
                 return _degraded("state_unavailable", head)
             state, pairs = _read_marker(args.state_dir)
@@ -447,6 +456,23 @@ def _announce_done(args, head: str) -> tuple[dict, int] | None:
         return _degraded("state_unavailable", head)
 
 
+def _ingest_failure(code: int, ingest: dict, head: str) -> tuple[dict, int]:
+    fallback = "not_configured" if code == EXIT_REFUSED else "source_unavailable"
+    payload, label = _degraded(_payload_code(ingest, fallback), head)
+    if code == EXIT_REFUSED:
+        payload.pop("head", None)
+        return payload, EXIT_REFUSED
+    return payload, label
+
+
+def _announce_cursor(args, cursor_before: str | None) -> str | None:
+    """The state this tick covered; a tick that started empty reads it after ingest."""
+
+    if cursor_before and cursor_before != "{}":
+        return cursor_before
+    return _ledger_cursor(args.ledger)
+
+
 def _tick(args) -> tuple[dict, int]:
     try:
         head, remaining = _fetch_head(args.head_url, args.timeout)
@@ -455,14 +481,10 @@ def _tick(args) -> tuple[dict, int]:
     except _HeadRefused as exc:
         return _degraded(exc.code)
 
+    cursor_before = _ledger_cursor(args.ledger)
     code, ingest = _run_ingest(args)
     if code != EXIT_OK or ingest.get("ok") is not True:
-        fallback = "not_configured" if code == EXIT_REFUSED else "source_unavailable"
-        payload, label = _degraded(_payload_code(ingest, fallback), head)
-        if code == EXIT_REFUSED:
-            payload.pop("head", None)
-            return payload, EXIT_REFUSED
-        return payload, label
+        return _ingest_failure(code, ingest, head)
 
     summary = _summarize_sources(ingest.get("sources"), args.source)
     if summary is None:
@@ -472,7 +494,7 @@ def _tick(args) -> tuple[dict, int]:
     decision = decide(has_more, imported, remaining)
     printed = False
     if decision == DONE:
-        announced = _announce_done(args, head)
+        announced = _announce_done(args, head, _announce_cursor(args, cursor_before))
         if announced is not None:
             payload, label = announced
             if "error" in payload:
