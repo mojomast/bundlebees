@@ -227,3 +227,42 @@ def test_a_malformed_exit_4_report_degrades(tmp_path, capsys, monkeypatch, paylo
     assert rc == rails_tick.EXIT_DEGRADED
     assert doc["ok"] is False
     assert doc["decision"] != DONE
+
+
+def test_a_bounded_report_that_omits_a_requested_source_is_incomplete(
+        tmp_path, capsys, monkeypatch):
+    """Exit 4 with a valid cap entry but a missing requested source is refused.
+
+    Every *reported* entry can be valid while a source the tick asked for is
+    absent -- then the report gives no basis for counting that source's imports
+    or for ruling out its failure. The bounded branch must account for every
+    requested source, so the omission is ``source_incomplete``, not a healthy
+    partial tick.
+    """
+
+    server, url = _head_server(900_000)
+    calls: list[list[str]] = []
+
+    def fake_main(argv=None):
+        calls.append(list(argv or []))
+        print(json.dumps(_capped(2)))
+        return 4
+
+    monkeypatch.setattr(rails_tick.rails_ingest, "main", fake_main)
+    state = tmp_path / "state"
+    state.mkdir(mode=0o700, exist_ok=True)
+    argv = ["--ledger", str(tmp_path / "ledger.sqlite3"), "--state-dir", str(state),
+            "--head-url", url, "--source", "outbox", "--source", "bundlebees",
+            "--page-limit", "1", "--max-pages", "1"]
+    try:
+        rc = rails_tick.main(argv)
+    finally:
+        server.shutdown()
+    lines = [line for line in capsys.readouterr().out.strip().splitlines() if line.strip()]
+    doc = json.loads(lines[-1]) if lines else {}
+
+    assert calls and calls[0].count("--source") == 2, (
+        "both sources were requested, only one was reported")
+    assert rc == rails_tick.EXIT_DEGRADED
+    assert doc["ok"] is False
+    assert doc["error"]["code"] == "source_incomplete"
