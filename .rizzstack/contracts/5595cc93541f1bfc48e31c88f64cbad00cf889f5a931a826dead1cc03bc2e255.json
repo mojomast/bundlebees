@@ -2,13 +2,13 @@
   "contract_version": "acdd/1",
   "id": "perf-p7-ingest-semantics",
   "title": "PERF-P7: ingest source-failure and emptiness semantics",
-  "source_rev": "45efa18abb477404f8b292b4715e55bc931e935a",
+  "source_rev": "0eee69182d96ac71866d20c84d077861dfc0ef27",
   "targets": [
     {
       "repo": "mojomast/bundlebees",
       "base": "5dfb0c8731d2243fdc789958a641713d61fbc6bf",
-      "red": "45efa18abb477404f8b292b4715e55bc931e935a",
-      "red_branch": "red/perf-p7-ingest-semantics-r4"
+      "red": "0eee69182d96ac71866d20c84d077861dfc0ef27",
+      "red_branch": "red/perf-p7-ingest-semantics-r5"
     }
   ],
   "tdd": {
@@ -208,6 +208,14 @@
       "tests": [
         "tests/test_rails_tick_page_cap.py::test_a_malformed_exit_4_report_degrades"
       ]
+    },
+    {
+      "id": "AC-015",
+      "verification": "test",
+      "statement": "A bounded report must account for every requested source: when the ingest CLI exits 4 and a source the tick asked for is absent from the report while the reported entries are valid, the tick refuses with source_incomplete instead of returning a healthy partial tick, because the missing source's imports cannot be counted and its failure cannot be ruled out.",
+      "tests": [
+        "tests/test_rails_tick_page_cap.py::test_a_bounded_report_that_omits_a_requested_source_is_incomplete"
+      ]
     }
   ],
   "verification": {
@@ -252,17 +260,17 @@
       "edit approved tests"
     ]
   },
-  "notes": "r3 re-cut answers the review host's two blocking findings at d41bd8a: (1) the contract now says a page_cap run can never resolve to DONE, and the remaining-count floor does not apply to it, pinned by the floor test; (2) a bounded report must carry at least one page_cap entry and every entry must be valid, pinned by the no-page_cap and malformed report tests. Scope: rails_tick.py (P1's merged caller) and contrib/systemd/bundlebees-rails-ingest.service with SuccessExitStatus=4, chosen over declaring the failure intended because the unit runs rails_ingest directly and would mark every capped run failed. Tick exit codes stay 0/2/3. tests/test_rails_tick.py is P1's suite, cited by AC-012 and frozen, not edited. The predecessor draft f7b10fed was never frozen or merged and stays on its draft branch, uncited; supersedes is empty because it is not resolvable in the head tree. r2 (57278900) was frozen and leased, then superseded by this cut before merge.",
+  "notes": "r4 re-cut answers the review host's one blocking finding at 940a966b49e8: r3 required at least one page_cap entry and every reported entry to be valid, but still allowed a report to omit a requested source. AC-015 now requires the bounded branch to account for every requested source, and the omission is source_incomplete, pinned by the new RED test. r3 (15a6df4b) was frozen and leased, then superseded by this cut before merge; its RED 45efa18 is the parent of this one and stays on its branch, uncited by this lease. Earlier content unchanged: a page_cap run can never resolve to DONE and the remaining-count floor does not apply to it (AC-004/AC-005); a report with no page_cap entry or with malformed entries is refused (AC-013/AC-014). Scope: rails_tick.py and contrib/systemd/bundlebees-rails-ingest.service with SuccessExitStatus=4. Tick exit codes stay 0/2/3. tests/test_rails_tick.py is P1's suite, cited by AC-012 and frozen, not edited. The predecessor draft f7b10fed was never frozen or merged and stays on its draft branch, uncited; supersedes is empty because none of the predecessors is resolvable in the head tree.",
   "supersedes": [],
   "review": {
     "status": "approved",
-    "approved_by": "Kyle: approved: perf-p7-ingest-semantics 15a6df4b0f1c0b963bda1faad3d6e56f2f0c2b2419a35a361301eb5fec979311 (RED 45efa18abb477404f8b292b4715e55bc931e935a on red/perf-p7-ingest-semantics-r4) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
-    "approved_at": "2026-12-03T18:08:49Z",
-    "contract_sha256": "15a6df4b0f1c0b963bda1faad3d6e56f2f0c2b2419a35a361301eb5fec979311",
+    "approved_by": "Kyle: approved: perf-p7-ingest-semantics 5595cc93541f1bfc48e31c88f64cbad00cf889f5a931a826dead1cc03bc2e255 (RED 0eee69182d96ac71866d20c84d077861dfc0ef27 on red/perf-p7-ingest-semantics-r5) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
+    "approved_at": "2026-12-03T18:52:16Z",
+    "contract_sha256": "5595cc93541f1bfc48e31c88f64cbad00cf889f5a931a826dead1cc03bc2e255",
     "test_collection": {
-      "manifest_sha256": "f017dbcc5d663b1aad649fa66d75cbe4023b79b77f87f1bcabf7eeb0173e310b",
-      "source_rev": "45efa18abb477404f8b292b4715e55bc931e935a",
-      "collected": 38
+      "manifest_sha256": "c629cea76ecf64bd6293d50f96232727957fa4e1f580023e0ab26bfddf015f46",
+      "source_rev": "0eee69182d96ac71866d20c84d077861dfc0ef27",
+      "collected": 39
     }
   }
 }
