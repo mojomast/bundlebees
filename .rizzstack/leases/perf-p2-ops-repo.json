@@ -1,0 +1,38 @@
+{
+  "branch": "feat/perf-p2-ops-repo-r3",
+  "contract_id": "perf-p2-ops-repo",
+  "contract_sha256": "3f835ce01628944a0019d1065f0d3c9aeb60fd0db6e21fc6a3530140c97b6bdb",
+  "derived_from": {
+    "approved_at": "2026-12-03T04:11:06Z",
+    "approved_by": "Kyle: approved: perf-p2-ops-repo 3f835ce01628944a0019d1065f0d3c9aeb60fd0db6e21fc6a3530140c97b6bdb (RED f97069f83bbd7c9cadee6cfb43233220115eafa4 on red/perf-p2-ops-repo-r3) — issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
+    "contract": ".rizzstack/contracts/3f835ce01628944a0019d1065f0d3c9aeb60fd0db6e21fc6a3530140c97b6bdb.json"
+  },
+  "id": "perf-p2-ops-repo",
+  "lease_version": "rizzstack.lease/1",
+  "review": {
+    "approved_at": "2026-12-03T04:11:06Z",
+    "approved_by": "Kyle: approved: perf-p2-ops-repo 3f835ce01628944a0019d1065f0d3c9aeb60fd0db6e21fc6a3530140c97b6bdb (RED f97069f83bbd7c9cadee6cfb43233220115eafa4 on red/perf-p2-ops-repo-r3) — issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
+    "note": "contract_sha256 names the approved frozen contract; scope and source_rev are its verbatim scope",
+    "status": "frozen"
+  },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/ops_repo.py"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      ".github/**"
+    ],
+    "read_only": [
+      ".github/workflows/ci.yml",
+      "pyproject.toml"
+    ],
+    "test_files": [
+      "tests/test_ops_repo_contract.py"
+    ]
+  },
+  "slice": "perf-p2-ops-repo",
+  "source_rev": "f97069f83bbd7c9cadee6cfb43233220115eafa4",
+  "verify_sha": "f97069f83bbd7c9cadee6cfb43233220115eafa4"
+}
