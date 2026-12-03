@@ -345,14 +345,22 @@ def resolve_repo(
     return _resolve_repo_name(repo, config_path)
 
 
-_PORCELAIN_CODES = frozenset(" MTADRCU?!")
+_PORCELAIN_CODES = frozenset(" MTADRCU")
+_PORCELAIN_PAIRS = frozenset({("?", "?"), ("!", "!")})
 
 
 def _porcelain_record_ok(line: str) -> bool:
-    """A record is ``XY<space><path>`` with known codes and a non-empty path."""
+    """A record is ``XY<space><path>`` with a real porcelain pair and a path.
+
+    ``?`` and ``!`` are only legal as the whole pair (untracked, ignored); a
+    mixed pair such as ``?!`` or ``?M`` is never emitted by git.
+    """
 
     if len(line) < 4 or line[2] != " ":
         return False
+    pair = (line[0], line[1])
+    if pair in _PORCELAIN_PAIRS:
+        return True
     return line[0] in _PORCELAIN_CODES and line[1] in _PORCELAIN_CODES
 
 
