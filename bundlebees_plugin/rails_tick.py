@@ -34,6 +34,7 @@ REMAINING_FLOOR = 50_000
 EXIT_OK = 0
 EXIT_REFUSED = 2
 EXIT_DEGRADED = 3
+EXIT_PARTIAL = 4
 
 _MAX_HEAD_BYTES = 1 << 20
 _MARKER_NAME = "rails-tick-done.json"
@@ -181,7 +182,7 @@ def _payload_code(payload: dict, fallback: str) -> str:
             if not isinstance(entry, dict) or entry.get("ok") is not False:
                 continue
             code = _error_code(entry.get("error"))
-            if code:
+            if code and code != "page_cap":
                 return code
     return fallback
 
@@ -466,6 +467,86 @@ def _summarize_sources(sources, requested) -> tuple[int, bool] | None:
     return imported, has_more
 
 
+def _bounded_entry_ok(entry) -> bool:
+    """Validate one source entry in a bounded (exit-4) ingest report."""
+
+    if not isinstance(entry, dict) or not isinstance(entry.get("ok"), bool):
+        return False
+    imported = entry.get("imported")
+    if isinstance(imported, bool) or not isinstance(imported, int) or imported < 0:
+        return False
+    if not isinstance(entry.get("has_more"), bool):
+        return False
+    if entry["ok"] is True:
+        return entry.get("error") is None and entry["has_more"] is False
+    if _error_code(entry.get("error")) != "page_cap":
+        return False
+    return entry["has_more"] is True
+
+
+def _bounded_cap(entry) -> bool:
+    return (
+        isinstance(entry, dict)
+        and entry.get("ok") is False
+        and _error_code(entry.get("error")) == "page_cap"
+    )
+
+
+def _bounded_summary(ingest, requested) -> tuple[int, bool] | None:
+    """Validate a capped ingest report; ``None`` means it is not a bounded tick.
+
+    The document must declare failure itself, carry no top-level error, name
+    exactly the requested sources once each, be well typed, and contain at
+    least one real page cap. A non-cap failure is not a partial tick.
+    """
+
+    if not isinstance(ingest, dict):
+        return None
+    if ingest.get("ok") is not False or ingest.get("error") is not None:
+        return None
+    sources = ingest.get("sources")
+    if not isinstance(sources, dict) or not sources:
+        return None
+    wanted = list(dict.fromkeys(requested))
+    if set(sources) != set(wanted):
+        return None
+    entries = [sources[name] for name in wanted]
+    if not all(_bounded_entry_ok(entry) for entry in entries):
+        return None
+    if not any(_bounded_cap(entry) for entry in entries):
+        return None
+    imported = sum(entry["imported"] for entry in entries)
+    has_more = any(entry["has_more"] for entry in entries)
+    return imported, has_more
+
+
+def _bounded_tick(ingest: dict, requested, head: str,
+                  remaining: int | None) -> tuple[dict, int]:
+    """Turn a validated exit-4 report into the pre-P7 capped tick outcome."""
+
+    summary = _bounded_summary(ingest, requested)
+    if summary is None:
+        if ingest.get("error") is not None:
+            return _degraded("source_incomplete", head)
+        return _degraded(_payload_code(ingest, "source_incomplete"), head)
+    imported, has_more = summary
+
+    decision = decide(has_more, imported, remaining)
+    if decision == DONE:
+        decision = SILENT
+    payload = {
+        "ok": True,
+        "decision": decision,
+        "head": head,
+        "imported": imported,
+        "has_more": has_more,
+        "remaining": remaining,
+        "printed": False,
+        "sources": ingest.get("sources"),
+    }
+    return payload, EXIT_OK
+
+
 def _degraded(code: str, head: str | None = None) -> tuple[dict, int]:
     payload: dict = {"ok": False, "decision": SILENT}
     if head is not None:
@@ -506,6 +587,13 @@ def _ingest_failure(code: int, ingest: dict, head: str) -> tuple[dict, int]:
     return payload, label
 
 
+def _failed_tick(code: int, ingest: dict, head: str,
+                 remaining: int | None, requested) -> tuple[dict, int]:
+    if code == EXIT_PARTIAL:
+        return _bounded_tick(ingest, requested, head, remaining)
+    return _ingest_failure(code, ingest, head)
+
+
 def _marker_announce(args, head: str):
     """Announce DONE for the cursor read after ingest, or ``None`` when announced."""
 
@@ -531,7 +619,7 @@ def _tick(args) -> tuple[dict, int]:
 
     code, ingest = _run_ingest(args)
     if code != EXIT_OK or ingest.get("ok") is not True:
-        return _ingest_failure(code, ingest, head)
+        return _failed_tick(code, ingest, head, remaining, args.source)
 
     summary = _summarize_sources(ingest.get("sources"), args.source)
     if summary is None:

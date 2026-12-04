@@ -69,6 +69,18 @@ pages. Sources and the authorities each may write are exactly those
 ledger is written; one run holds an exclusive lock beside the ledger. Output is
 one JSON line with per-source counts or generic error codes, never a path.
 
+The runner reports one of four exit statuses: `0` when every named source
+reached its end, `2` when configuration is refused before any work, `3` when a
+source could not be read, and `4` for a bounded run in which at least one
+source hit `--max-pages` with pages still pending. A capped source is
+`ok: false` with `error.code` = `page_cap`, `has_more: true`, and keeps the
+pages it committed, so the next run resumes. Exit `4` requires ALL failures to
+be page caps: a simultaneous read failure takes precedence and yields exit
+`3`. The tick maps exit `4` onto backlog -- report when pages landed, silence
+when none did -- and never announces DONE for it.
+`contrib/systemd/bundlebees-rails-ingest.service` sets `SuccessExitStatus=4`,
+so a capped run does not mark the unit failed.
+
 The runner may add `--source launcher` to admit the worker launcher's
 read-only `rizzstack.rails-export/1` pages. Because it can start outside a
 Hermes session it cannot read plugin settings or the secret store, so the
