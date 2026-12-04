@@ -1,17 +1,17 @@
 {
   "branch": "feat/perf-p7-ingest-semantics",
   "contract_id": "perf-p7-ingest-semantics",
-  "contract_sha256": "d825c749b4e85fc24e4f081f0e9e2d08fd7cc1b107592f4c278a2fb28b7c4008",
+  "contract_sha256": "ae0d77d2eb2cd1ec0d6f4a8f0f6fc450362996022b2e1f04560933395c531961",
   "derived_from": {
-    "approved_at": "2026-12-04T04:59:05Z",
-    "approved_by": "Kyle: approved: perf-p7-ingest-semantics d825c749b4e85fc24e4f081f0e9e2d08fd7cc1b107592f4c278a2fb28b7c4008 (RED 337324bddb87fc451539429a85ced3830df99cd9 on red/perf-p7-ingest-semantics-r14) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
-    "contract": ".rizzstack/contracts/d825c749b4e85fc24e4f081f0e9e2d08fd7cc1b107592f4c278a2fb28b7c4008.json"
+    "approved_at": "2026-12-04T06:30:45Z",
+    "approved_by": "Kyle: approved: perf-p7-ingest-semantics ae0d77d2eb2cd1ec0d6f4a8f0f6fc450362996022b2e1f04560933395c531961 (RED 73b632b1c9480a037dd2ded254ad41205c56f7ef on red/perf-p7-ingest-semantics-r17) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
+    "contract": ".rizzstack/contracts/ae0d77d2eb2cd1ec0d6f4a8f0f6fc450362996022b2e1f04560933395c531961.json"
   },
   "id": "perf-p7-ingest-semantics",
   "lease_version": "rizzstack.lease/1",
   "review": {
-    "approved_at": "2026-12-04T04:59:05Z",
-    "approved_by": "Kyle: approved: perf-p7-ingest-semantics d825c749b4e85fc24e4f081f0e9e2d08fd7cc1b107592f4c278a2fb28b7c4008 (RED 337324bddb87fc451539429a85ced3830df99cd9 on red/perf-p7-ingest-semantics-r14) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
+    "approved_at": "2026-12-04T06:30:45Z",
+    "approved_by": "Kyle: approved: perf-p7-ingest-semantics ae0d77d2eb2cd1ec0d6f4a8f0f6fc450362996022b2e1f04560933395c531961 (RED 73b632b1c9480a037dd2ded254ad41205c56f7ef on red/perf-p7-ingest-semantics-r17) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
     "note": "contract_sha256 names the approved frozen contract; scope and source_rev are its verbatim scope",
     "status": "frozen"
   },
@@ -39,6 +39,6 @@
     ]
   },
   "slice": "perf-p7-ingest-semantics",
-  "source_rev": "337324bddb87fc451539429a85ced3830df99cd9",
-  "verify_sha": "337324bddb87fc451539429a85ced3830df99cd9"
+  "source_rev": "73b632b1c9480a037dd2ded254ad41205c56f7ef",
+  "verify_sha": "73b632b1c9480a037dd2ded254ad41205c56f7ef"
 }
