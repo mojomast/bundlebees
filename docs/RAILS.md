@@ -78,9 +78,10 @@ pages it committed, so the next run resumes. Exit `4` requires ALL failures to
 be page caps: a simultaneous read failure takes precedence and yields exit
 `3`. The tick maps exit `4` onto backlog -- report when pages landed, silence
 when none did -- and never announces DONE for it. An exit-`4` report whose source
-set is not exactly the requested set, or that carries a top-level error or a
-contradictory entry, is refused as `source_incomplete`, and the tick's own exit
-for a bounded run is `0`.
+set is not exactly the requested set is refused as `source_incomplete`, and so is
+one that carries a top-level error or a contradictory entry; the set mismatch is
+checked first, so it reports `source_incomplete` even when an entry also carries
+another error code. The tick's own exit for a bounded run is `0`.
 `contrib/systemd/bundlebees-rails-ingest.service` sets `SuccessExitStatus=4`,
 so a capped run does not mark the unit failed.
 

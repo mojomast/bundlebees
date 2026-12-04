@@ -492,6 +492,14 @@ def _bounded_cap(entry) -> bool:
     )
 
 
+def _requested_set_matches(sources, requested) -> bool:
+    """True when ``sources`` names exactly the requested set, once each."""
+
+    if not isinstance(sources, dict) or not sources:
+        return False
+    return set(sources) == set(dict.fromkeys(requested))
+
+
 def _bounded_summary(ingest, requested) -> tuple[int, bool] | None:
     """Validate a capped ingest report; ``None`` means it is not a bounded tick.
 
@@ -526,7 +534,11 @@ def _bounded_tick(ingest: dict, requested, head: str,
 
     summary = _bounded_summary(ingest, requested)
     if summary is None:
+        # a report that does not account for exactly the requested set is
+        # source_incomplete, whatever code an individual entry also carries
         if ingest.get("error") is not None:
+            return _degraded("source_incomplete", head)
+        if not _requested_set_matches(ingest.get("sources"), requested):
             return _degraded("source_incomplete", head)
         return _degraded(_payload_code(ingest, "source_incomplete"), head)
     imported, has_more = summary
