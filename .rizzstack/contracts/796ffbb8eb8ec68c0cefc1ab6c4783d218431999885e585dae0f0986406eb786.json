@@ -156,9 +156,9 @@
     {
       "id": "AC-018",
       "regression": true,
-      "statement": "The unit check reads physical lines only: it splits the unit on newline, strips one trailing carriage return from each line, and refuses a unit carrying a CR left anywhere on a line. It trims only spaces and tabs around keys and values, so no other whitespace is erased before a key or a value is matched: a no-break space or an em space in front of the key keeps the key from matching and the unit is refused, rather than the character being silently trimmed away. It refuses a value that is not exactly `4` after that trim, compared as text rather than tokenised, because systemd splits a list value on ASCII whitespace only while `str.split` also splits on non-ASCII whitespace -- so a value such as `4` followed by a no-break space is refused, and `4 3` is refused for the same reasons it always was. It refuses a unit carrying any other line-break character -- U+2028, U+2029, U+0085, vertical tab or form feed -- one refusal row per character, because those characters cannot separate settings in a unit and a parser that splits on them counts an assignment hidden inside another line's text. It also refuses a NUL byte anywhere in the unit, and text that is not decodable UTF-8 (an unpaired surrogate or a replacement character), and it refuses an internal tab in the key and an equals sign inside the value. Each case has its own row, and every guard is load-bearing: the guard-deletion table deletes the leftover-CR guard, the five-character break guard, the NUL guard, the surrogate/FFFD guard, the narrowed strip and the exact-value comparison in turn, and a named row fails for each of the six.",
+      "statement": "The unit check accepts only ASCII text: printable ASCII, tab, LF, and CR only immediately before LF. Any other character anywhere in the file, comments included, refuses the unit. It then reads `\\n`-separated lines, dropping the CR of a CRLF ending, trims spaces and tabs, and requires exactly one `SuccessExitStatus=` assignment, inside `[Service]`, whose value is exactly `4`. That one refusal covers a BOM, a no-break space, an em space, an em dash, U+2028, U+2029, U+0085, a vertical tab, a form feed, a unit separator, a NUL byte, an unpaired surrogate and a replacement character, in a key, in a value or in a comment, and it covers a bare CR at end of file, before a key, inside another line or left on a comment line; there is no per-character guard left. Each case has its own row, and every remaining guard is load-bearing: the guard-deletion table deletes the CR rule, the ASCII rule, the single-assignment rule, the `[Service]` scoping, the exact-`4` value rule and the continuation refusal in turn, and a named row fails for each of the six. Trimming and value tokenisation are no longer separately load-bearing: with the ASCII rule in place no non-ASCII whitespace survives to distinguish a narrowed trim, so the table does not claim it, while a `split()`-based value check is still killed by the `4 3` row.",
       "tests": [
-        "tests/test_rails_ingest_completeness.py::test_the_unit_check_refuses_every_other_line_break_and_malformed_bytes"
+        "tests/test_rails_ingest_completeness.py::test_the_unit_check_accepts_ascii_text_only_and_refuses_every_breach"
       ],
       "verification": "test"
     }
@@ -222,7 +222,7 @@
       "notes": "Records the four exit codes, the page_cap code, the tick's mapping of exit 4 to backlog, and the unit's SuccessExitStatus=4."
     }
   ],
-  "notes": "The RED is 73b632b1c9480a037dd2ded254ad41205c56f7ef on red/perf-p7-ingest-semantics-r17, one tests-only commit directly on the declared base 5dfb0c87: 54 tests in the three cited files, 28 failed and 26 passed, 0 errors. It supersedes every earlier RED of this contract, none of which is cited. The check no longer models systemd: it accepts one canonical form -- exactly one plain SuccessExitStatus= assignment in [Service] whose value is exactly 4 -- and refuses every other shape. It reads physical lines only: split on newline, strip exactly one trailing CR, then refuse the unit if any CR is left anywhere on a line, and trim only spaces and tabs from the line. Values are compared as text, not tokenised, so the non-ASCII whitespace that str.split splits on cannot turn a value into a token 4; that is what refuses a no-break space after the value, and it also refuses 4 3. It refuses a unit carrying any other line-break character (U+2028, U+2029, U+0085, vertical tab, form feed), a NUL byte, or undecodable text. Those decisions are pinned one row per case in AC-018. Three leading-whitespace rows and the trailing-whitespace row fail as soon as an unrestricted strip() is restored; that trailing row is also the row that fails when a split()-based value check is restored; and a leftover CR on a comment line is the row that fails when the CR guard is deleted, because the exact-value rule subsumes the older CR-after-the-value row. The guard-deletion table was re-run on this RED with six mutants and no survivors: leftover-CR guard, five-character break guard, NUL guard, surrogate/FFFD guard, unrestricted strip(), split()-based value check. AC-018 is a regression guard rather than a failing RED case: the corrected check lives in the RED's own test file, so the rows pass at the RED by design. The shipped unit stays one line, SuccessExitStatus=4. Every other AC, and outcome, interfaces, scope, risk, verification and tdd, are unchanged from the frozen fe7b9ade, which is superseded and never merged. Authored by the outside reviewer; approval is the line the outside reviewer gives under the owner's delegation.",
+  "notes": "The RED is 1667422fba7be8d54ffa47d903a958272fb4cd87 on red/perf-p7-ingest-semantics-r18, one tests-only commit directly on the declared base 5dfb0c87: 54 tests in the three cited files, 28 failed and 26 passed, 0 errors. It supersedes every earlier RED of this contract, none of which is cited. The check no longer models systemd: it accepts one canonical form -- exactly one plain SuccessExitStatus= assignment in [Service] whose value is exactly 4 -- and refuses every other shape. It closes the character class rather than adding a character per review: before any line is read, a CR is refused unless it is the CR of a CRLF pair, and every other character must be printable ASCII, tab or LF. Those two rules subsume the per-character guards of the previous rounds -- BOM, the five-character break check, NUL, surrogate/FFFD and the leftover-CR check are removed rather than kept as dead code -- so the reader is now split on newline, drop one trailing CR, trim spaces and tabs, skip comments, refuse a continuation, and require exactly one matching assignment. Every forbidden-character row carries a valid assignment beside it, so the row discriminates instead of being refused for want of an assignment: a no-break space, an em space, an em dash in a comment, U+2028/U+2029/U+0085/vertical tab/form feed in a comment, a unit separator before the key, a NUL, an unpaired surrogate or U+FFFD, the no-break and em-space key beside a valid assignment, and a bare CR at end of file or before a key; CRLF line endings and padded keys and values are the accepted controls. The guard-deletion table was re-run on this RED with six mutants over the two unit-check tests and no survivors: the CR rule, the ASCII rule, the single-assignment rule, the [Service] scoping, the exact-4 value rule (a split()-based check accepts 4 3) and the continuation refusal. Disclosed rather than claimed: restoring an unrestricted strip() survives, because with the ASCII rule in place there is no non-ASCII whitespace left for a narrowed trim to matter, and the no-break-space after-the-value row no longer pins a split()-based value check for the same reason. AC-018 is a regression guard rather than a failing RED case: the corrected check lives in the RED's own test file, so its rows pass at the RED by design. The shipped unit stays one line, SuccessExitStatus=4. Every other AC, and outcome, interfaces, scope, risk, verification and tdd, are unchanged from the frozen fe7b9ade, which is superseded and never merged. Authored by the outside reviewer; approval is the line the outside reviewer gives under the owner's delegation.",
   "outcome": {
     "observable_behavior": [
       "a timer that caps its pages no longer reports success while work is still pending",
@@ -269,13 +269,13 @@
       "tests/test_rails_tick.py"
     ]
   },
-  "source_rev": "73b632b1c9480a037dd2ded254ad41205c56f7ef",
+  "source_rev": "1667422fba7be8d54ffa47d903a958272fb4cd87",
   "supersedes": [],
   "targets": [
     {
       "base": "5dfb0c8731d2243fdc789958a641713d61fbc6bf",
-      "red": "73b632b1c9480a037dd2ded254ad41205c56f7ef",
-      "red_branch": "red/perf-p7-ingest-semantics-r17",
+      "red": "1667422fba7be8d54ffa47d903a958272fb4cd87",
+      "red_branch": "red/perf-p7-ingest-semantics-r18",
       "repo": "mojomast/bundlebees"
     }
   ],
@@ -293,12 +293,12 @@
   },
   "review": {
     "status": "approved",
-    "approved_by": "Kyle: approved: perf-p7-ingest-semantics ae0d77d2eb2cd1ec0d6f4a8f0f6fc450362996022b2e1f04560933395c531961 (RED 73b632b1c9480a037dd2ded254ad41205c56f7ef on red/perf-p7-ingest-semantics-r17) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
-    "approved_at": "2026-12-04T06:30:45Z",
-    "contract_sha256": "ae0d77d2eb2cd1ec0d6f4a8f0f6fc450362996022b2e1f04560933395c531961",
+    "approved_by": "Kyle: approved: perf-p7-ingest-semantics 796ffbb8eb8ec68c0cefc1ab6c4783d218431999885e585dae0f0986406eb786 (RED 1667422fba7be8d54ffa47d903a958272fb4cd87 on red/perf-p7-ingest-semantics-r18) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
+    "approved_at": "2026-12-04T07:33:39Z",
+    "contract_sha256": "796ffbb8eb8ec68c0cefc1ab6c4783d218431999885e585dae0f0986406eb786",
     "test_collection": {
-      "manifest_sha256": "4364931687a31f1305c3913e69d35b31cb581bcb993f9ca6be4f2eb4b0fd221f",
-      "source_rev": "73b632b1c9480a037dd2ded254ad41205c56f7ef",
+      "manifest_sha256": "cd627619b9bdcccdf5a18bd838b801d553152552d1c834723cbe72992c560e1b",
+      "source_rev": "1667422fba7be8d54ffa47d903a958272fb4cd87",
       "collected": 54
     }
   }
