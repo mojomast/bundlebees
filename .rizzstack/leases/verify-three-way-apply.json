@@ -1,0 +1,43 @@
+{
+  "branch": "feat/verify-three-way-apply",
+  "contract_id": "verify-three-way-apply",
+  "contract_sha256": "8bdafdb1fe8b11566525767c549abb2825a399b0eb8f7a68dd3636e5b842aec0",
+  "derived_from": {
+    "approved_at": "2026-12-04T16:09:27Z",
+    "approved_by": "Kyle: approved: verify-three-way-apply 8bdafdb1fe8b11566525767c549abb2825a399b0eb8f7a68dd3636e5b842aec0 (RED 03922a2364c5cd644edca12e1d024abf738a20de on red/verify-three-way-apply).",
+    "contract": ".rizzstack/contracts/8bdafdb1fe8b11566525767c549abb2825a399b0eb8f7a68dd3636e5b842aec0.json"
+  },
+  "id": "verify-three-way-apply",
+  "lease_version": "rizzstack.lease/1",
+  "review": {
+    "approved_at": "2026-12-04T16:09:27Z",
+    "approved_by": "Kyle: approved: verify-three-way-apply 8bdafdb1fe8b11566525767c549abb2825a399b0eb8f7a68dd3636e5b842aec0 (RED 03922a2364c5cd644edca12e1d024abf738a20de on red/verify-three-way-apply).",
+    "note": "contract_sha256 names the approved frozen contract; scope and source_rev are its verbatim scope",
+    "status": "frozen"
+  },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/cli.py",
+      "docs/verify-workers.md"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      ".github/**",
+      "bundlebees_plugin/revision.py",
+      "bundlebees_plugin/sandbox.py",
+      "bundlebees_plugin/leases.py"
+    ],
+    "read_only": [
+      ".github/workflows/ci.yml",
+      "pyproject.toml"
+    ],
+    "test_files": [
+      "tests/test_verify_three_way.py",
+      "tests/test_cli.py"
+    ]
+  },
+  "slice": "verify-three-way-apply",
+  "source_rev": "03922a2364c5cd644edca12e1d024abf738a20de",
+  "verify_sha": "03922a2364c5cd644edca12e1d024abf738a20de"
+}
