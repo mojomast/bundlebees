@@ -1,0 +1,180 @@
+{
+  "contract_version": "acdd/1",
+  "id": "verify-three-way-apply",
+  "title": "verify applies a source_rev patch onto a feature head that merged main since",
+  "outcome": {
+    "summary": "bundlebees verify proves a worker patch applies at source_rev, then applies it to the feature branch head. The lane requires a normal merge of main into that branch before the slice PR, and when the merge moves context in a file the patch touches, the direct git apply refuses patch_failed although the patch and main's change do not overlap (workflow#205, where the coordinator had to apply the bee's bytes 3-way by hand and the slice has no verify record). After this slice, verify falls back to a three-way merge against source_rev, refuses a real conflict with the worktree left exactly at the head, counts only the patch's own files as changed, and records which apply mode it used.",
+    "observable_behavior": [
+      "a patch that applies directly is applied exactly as before, and the evidence says apply: direct",
+      "a patch built at source_rev whose change does not overlap the head's changes since source_rev is applied by three-way merge, and the evidence says apply: three_way",
+      "a three-way conflict is refused as patch_failed; the head commit, the index and the working tree are left exactly as they were, with no conflict markers",
+      "files the merge of main brought onto the head are not counted as changed, not scope-checked as the worker's, and not committed again",
+      "a non-dry run commits one new commit on top of the merged head and pushes only the feature branch"
+    ]
+  },
+  "acceptance_criteria": [
+    {
+      "id": "AC-001",
+      "statement": "When the worker patch does not apply directly to the feature head but applies at source_rev and its change does not overlap the head's changes since source_rev, verify applies it by three-way merge against source_rev: the result holds both the head's change and the worker's change, the run succeeds, files lists only the patch's file, and evidence.apply is three_way.",
+      "tests": [
+        "tests/test_verify_three_way.py::test_a_source_rev_patch_is_three_way_applied_onto_a_head_that_merged_main"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-002",
+      "statement": "A three-way merge that conflicts is refused with patch_failed, and the worktree is left exactly at the head: same HEAD commit locally and on the remote, an empty index diff, a clean status, and no conflict markers in any file.",
+      "tests": [
+        "tests/test_verify_three_way.py::test_a_three_way_conflict_is_refused_and_leaves_the_worktree_clean"
+      ],
+      "verification": "test",
+      "regression": true
+    },
+    {
+      "id": "AC-003",
+      "statement": "A patch that applies directly is applied directly, unchanged from today, and evidence.apply is direct.",
+      "tests": [
+        "tests/test_verify_three_way.py::test_a_patch_that_applies_directly_records_the_direct_mode"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-004",
+      "statement": "Only the patch's own files are changed and counted: files the merge of main brought onto the head are already committed there and are neither reported in files nor counted in the diffstat.",
+      "tests": [
+        "tests/test_verify_three_way.py::test_three_way_counts_only_the_patch_files_not_what_main_brought_in"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-005",
+      "statement": "A non-dry three-way run commits exactly one new commit whose parent is the merged head and whose only change against it is the patch's file, carrying the merged content, and pushes only the feature branch; main on the remote is unchanged.",
+      "tests": [
+        "tests/test_verify_three_way.py::test_a_three_way_run_commits_the_merged_result_and_pushes_only_the_branch"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-006",
+      "statement": "Every existing verify guarantee still holds: the source_rev and declared-base checks, scope refusal before any apply, secret scan, sandboxed tests and feature-branch-only push. The existing verify suite in tests/test_cli.py passes unchanged.",
+      "tests": [
+        "tests/test_cli.py::test_verify_dry_run_applies_lease_runs_test_and_does_not_push",
+        "tests/test_cli.py::test_verify_rejects_out_of_lease_file",
+        "tests/test_cli.py::test_verify_secret_scan_blocks_output_and_state",
+        "tests/test_cli.py::test_verify_rejects_a_patch_not_built_on_source_rev",
+        "tests/test_cli.py::test_verify_real_push_updates_only_feature_branch"
+      ],
+      "verification": "test",
+      "regression": true
+    }
+  ],
+  "interfaces": [
+    {
+      "change": "modify",
+      "kind": "function",
+      "name": "bundlebees_plugin.cli._apply_patch",
+      "notes": "Takes source_rev. Tries git apply first; when that refuses, applies the patch by three-way merge against source_rev without committing, so the patch's base need not be the head and the diff need not carry index lines. Returns the changed files and the apply mode (direct or three_way). A conflict resets the worktree to the head and raises patch_failed."
+    },
+    {
+      "change": "modify",
+      "kind": "function",
+      "name": "bundlebees_plugin.cli._changed_files",
+      "notes": "Counts staged as well as unstaged changes against HEAD, plus untracked files, so a three-way result is seen."
+    },
+    {
+      "change": "modify",
+      "kind": "schema",
+      "name": "verify evidence",
+      "notes": "Gains apply: \"direct\" | \"three_way\". No other key changes; the top-level verify-result keys are unchanged."
+    }
+  ],
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/cli.py",
+      "docs/verify-workers.md"
+    ],
+    "test_files": [
+      "tests/test_verify_three_way.py",
+      "tests/test_cli.py"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      ".github/**",
+      "bundlebees_plugin/revision.py",
+      "bundlebees_plugin/sandbox.py",
+      "bundlebees_plugin/leases.py"
+    ],
+    "read_only": [
+      ".github/workflows/ci.yml",
+      "pyproject.toml"
+    ]
+  },
+  "risk": {
+    "tier": "high",
+    "blast_radius": "the apply step of bundlebees verify, which decides what code is tested and committed for every slice",
+    "reasons": [
+      "a merge that silently drops or mixes changes would test and commit something other than the worker's patch",
+      "a conflict that leaves markers or a dirty index would poison the next verify on that worktree",
+      "counting main's merged files as the worker's would trip scope refusals or hide out-of-scope edits"
+    ]
+  },
+  "authorization": {
+    "human_gates": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish"
+    ],
+    "not_authorized": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish",
+      "restart",
+      "force-push",
+      "branch deletion",
+      "edit approved tests"
+    ]
+  },
+  "evidence_required": [
+    "red",
+    "green",
+    "review"
+  ],
+  "tdd": {
+    "applicable": true
+  },
+  "verification": {
+    "commands": [
+      "env -u PYTHONPATH -u VIRTUAL_ENV python3 -m pytest -q -p no:cacheprovider tests/test_verify_three_way.py tests/test_cli.py",
+      "env -u PYTHONPATH -u VIRTUAL_ENV python3 -m pytest -q -p no:cacheprovider tests"
+    ],
+    "independent": true,
+    "integration": true
+  },
+  "source_rev": "03922a2364c5cd644edca12e1d024abf738a20de",
+  "targets": [
+    {
+      "repo": "mojomast/bundlebees",
+      "base": "5dfb0c8731d2243fdc789958a641713d61fbc6bf",
+      "red": "03922a2364c5cd644edca12e1d024abf738a20de",
+      "red_branch": "red/verify-three-way-apply"
+    }
+  ],
+  "supersedes": [],
+  "notes": "Authored by the outside reviewer at the owner's request (2026-12-03, \"help advance the project by claiming tasks and doing them yourself\"); the outside reviewer cannot approve its own contract, so approval is the owner's line. Origin: rizzstack codemap gap 20 and workflow#205. The RED is one tests-only commit, 03922a23 on red/verify-three-way-apply, directly on base 5dfb0c87 (+216, tests/test_verify_three_way.py only). At the RED: 5 tests, 4 failed (AC-001, AC-003, AC-004, AC-005: patch_failed on the moved head, or no apply key in the evidence), 1 passed (AC-002, a regression guard: today's refusal is already clean). Mutants run against a scratch prototype, all killed: no reset on conflict (AC-002), changed files from the unstaged diff only (AC-005), mode never three_way (AC-005), the three-way step commits instead of staging (AC-005), apply --reject instead of a merge (AC-005), mode always three_way (AC-003). tests/test_cli.py is listed as a test file so AC-006 can cite it; it is frozen, not edited. revision.py, sandbox.py and leases.py are prohibited: the source_rev, sandbox and lease checks must not move.",
+  "review": {
+    "status": "approved",
+    "approved_by": "Kyle: approved: verify-three-way-apply 8bdafdb1fe8b11566525767c549abb2825a399b0eb8f7a68dd3636e5b842aec0 (RED 03922a2364c5cd644edca12e1d024abf738a20de on red/verify-three-way-apply).",
+    "approved_at": "2026-12-04T16:09:27Z",
+    "contract_sha256": "8bdafdb1fe8b11566525767c549abb2825a399b0eb8f7a68dd3636e5b842aec0",
+    "test_collection": {
+      "manifest_sha256": "3b18b2eb2b56a0d352954470e63bd99438dc91deaf144db1053fcee757bc4140",
+      "source_rev": "03922a2364c5cd644edca12e1d024abf738a20de",
+      "collected": 37
+    }
+  }
+}
