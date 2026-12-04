@@ -29,7 +29,12 @@ it for bounded admission (worker ``usage.observed`` receipts); use ``launcher``
 for a large backfill, whose committed pages survive a later page failure and
 resume from the per-chain cursor.
 
-Exit codes: 0 every source imported, 2 configuration refused, 3 a source failed.
+Exit codes: 0 every source reached the end of its data, 2 configuration
+refused, 3 a source failed, 4 a bounded run (at least one source still had
+pages pending when ``--max-pages`` was reached and none failed). A bounded
+source reports ``ok: false``, its committed ``imported`` count, ``has_more:
+true`` and ``error.code == "page_cap"``; pages already committed stay committed
+and the next run resumes from them.
 """
 
 from __future__ import annotations
@@ -230,7 +235,14 @@ def _local_pages(name: str, ledger: str, state: str, page_limit: int, max_pages:
             has_more = bool(result["has_more"])
             if not has_more:
                 break
-    report = {"ok": True, "imported": imported, "has_more": has_more}
+    if has_more:
+        return {
+            "ok": False,
+            "imported": imported,
+            "has_more": True,
+            "error": {"code": "page_cap"},
+        }
+    report = {"ok": True, "imported": imported, "has_more": False}
     if rebased:
         report["rebased"] = True
     return report
@@ -257,7 +269,14 @@ def _launcher_pages(ledger: str, source, chain: str, page_limit: int, max_pages:
             imported += page_imported
             if not has_more:
                 break
-    return {"ok": True, "imported": imported, "has_more": has_more}
+    if has_more:
+        return {
+            "ok": False,
+            "imported": imported,
+            "has_more": True,
+            "error": {"code": "page_cap"},
+        }
+    return {"ok": True, "imported": imported, "has_more": False}
 
 
 def _transport_detail(exc: BaseException) -> str:
@@ -495,9 +514,28 @@ def _run_sources(ledger, state, names, args, launcher_source, launcher_chain) ->
                         launcher_chain=launcher_chain)
     finally:
         os.close(fd)
-    ok = all(entry["ok"] for entry in report.values())
+    entries = list(report.values())
+    ok = all(entry["ok"] for entry in entries)
+
+    def capped(entry) -> bool:
+        error = entry.get("error")
+        return (
+            entry.get("ok") is False
+            and entry.get("has_more") is True
+            and isinstance(error, dict)
+            and error.get("code") == "page_cap"
+        )
+
+    if ok:
+        code = 0
+    elif any(not entry["ok"] and not capped(entry) for entry in entries):
+        code = 3
+    elif any(capped(entry) for entry in entries):
+        code = 4
+    else:
+        code = 3
     _print({"ok": ok, "sources": report})
-    return 0 if ok else 3
+    return code
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -531,4 +569,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

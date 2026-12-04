@@ -34,6 +34,7 @@ REMAINING_FLOOR = 50_000
 EXIT_OK = 0
 EXIT_REFUSED = 2
 EXIT_DEGRADED = 3
+EXIT_BOUNDED = 4
 
 _MAX_HEAD_BYTES = 1 << 20
 _MARKER_NAME = "rails-tick-done.json"
@@ -434,13 +435,57 @@ def _parser() -> _Parser:
     return parser
 
 
+def _valid_imported(entry) -> bool:
+    imported = entry.get("imported")
+    return not isinstance(imported, bool) and isinstance(imported, int) and imported >= 0
+
+
 def _source_entry_ok(entry) -> bool:
     if not isinstance(entry, dict) or entry.get("ok") is not True:
         return False
-    imported = entry.get("imported")
-    if isinstance(imported, bool) or not isinstance(imported, int) or imported < 0:
+    if not _valid_imported(entry):
         return False
     return isinstance(entry.get("has_more"), bool)
+
+
+def _page_cap_entry(entry) -> bool:
+    if not isinstance(entry, dict) or entry.get("ok") is not False:
+        return False
+    if not _valid_imported(entry) or entry.get("has_more") is not True:
+        return False
+    error = entry.get("error")
+    return isinstance(error, dict) and error.get("code") == "page_cap"
+
+
+def _complete_entry(entry) -> bool:
+    if not isinstance(entry, dict) or entry.get("ok") is not True:
+        return False
+    if not _valid_imported(entry) or entry.get("has_more") is not False:
+        return False
+    return entry.get("error") is None
+
+
+def _bounded_summary(ingest, requested) -> tuple[int, bool] | None:
+    """Validate an exit-4 report: exactly the requested set, one page_cap, all valid."""
+
+    if not isinstance(ingest, dict) or ingest.get("ok") is not False:
+        return None
+    sources = ingest.get("sources")
+    if not isinstance(sources, dict) or not sources:
+        return None
+    wanted = list(dict.fromkeys(requested))
+    if not wanted or set(sources) != set(wanted):
+        return None
+    imported = 0
+    capped = False
+    for name in wanted:
+        entry = sources[name]
+        if _page_cap_entry(entry):
+            capped = True
+        elif not _complete_entry(entry):
+            return None
+        imported += entry["imported"]
+    return (imported, True) if capped else None
 
 
 def _summarize_sources(sources, requested) -> tuple[int, bool] | None:
@@ -530,6 +575,25 @@ def _tick(args) -> tuple[dict, int]:
         return _degraded("state_unavailable", head)
 
     code, ingest = _run_ingest(args)
+    if code == EXIT_BOUNDED:
+        summary = _bounded_summary(ingest, args.source)
+        if summary is None:
+            return _degraded("source_incomplete", head)
+        imported, has_more = summary
+        decision = decide(has_more, imported, remaining)
+        if decision == DONE:
+            decision = SILENT
+        payload = {
+            "ok": True,
+            "decision": decision,
+            "head": head,
+            "imported": imported,
+            "has_more": True,
+            "remaining": remaining,
+            "printed": False,
+            "sources": ingest.get("sources"),
+        }
+        return payload, EXIT_OK
     if code != EXIT_OK or ingest.get("ok") is not True:
         return _ingest_failure(code, ingest, head)
 
