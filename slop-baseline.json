@@ -403,11 +403,17 @@
   "tests/test_plugin_api.py": {
     "complexity": 2
   },
+  "tests/test_rails_ingest_completeness.py": {
+    "complexity": 1
+  },
   "tests/test_rails_remote_source.py": {
     "complexity": 1
   },
   "tests/test_rails_return.py": {
     "complexity": 4
+  },
+  "tests/test_rails_tick_page_cap.py": {
+    "complexity": 1
   },
   "tests/test_receipt_boundaries.py": {
     "complexity": 1
