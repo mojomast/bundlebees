@@ -77,7 +77,10 @@ source hit `--max-pages` with pages still pending. A capped source is
 pages it committed, so the next run resumes. Exit `4` requires ALL failures to
 be page caps: a simultaneous read failure takes precedence and yields exit
 `3`. The tick maps exit `4` onto backlog -- report when pages landed, silence
-when none did -- and never announces DONE for it.
+when none did -- and never announces DONE for it. An exit-`4` report whose source
+set is not exactly the requested set, or that carries a top-level error or a
+contradictory entry, is refused as `source_incomplete`, and the tick's own exit
+for a bounded run is `0`.
 `contrib/systemd/bundlebees-rails-ingest.service` sets `SuccessExitStatus=4`,
 so a capped run does not mark the unit failed.
 
@@ -120,9 +123,9 @@ cursor matches that prefix, so the next run resumes and never double-counts.
 Use `launcher`, not this source, for a large first backfill.
 
 The shipped `contrib/systemd/bundlebees-rails-ingest.{service,timer}` units stay
-local-only (`PrivateNetwork=yes`) and are not changed by this slice. A unit that
-grants the launcher source needs network access and is a separate deployment
-decision.
+local-only (`PrivateNetwork=yes`). The service lists `SuccessExitStatus=4` so a
+bounded run is not marked failed by systemd. A unit that grants the launcher
+source needs network access and is a separate deployment decision.
 
 The bundlebees and outbox sources refuse a state root that a group or other
 user can write or traverse (`source_unsafe`). Keep the plugin data directory
