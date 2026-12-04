@@ -487,6 +487,9 @@
   "tests/test_verify_refusal_record.py": {
     "complexity": 1
   },
+  "tests/test_verify_three_way.py": {
+    "complexity": 1
+  },
   "tests/test_verify_workers.py": {
     "complexity": 2
   },
