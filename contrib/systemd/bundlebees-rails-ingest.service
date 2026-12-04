@@ -7,6 +7,7 @@ Type=oneshot
 # A pinned, reviewed checkout of this repository; not the live plugin worktree.
 WorkingDirectory=%h/rizzstack-ingest/bundlebees
 ExecStart=%h/rizzstack/.venv/bin/python -B -m bundlebees_plugin.rails_ingest --ledger %h/.local/state/rizzstack-rails/ledger.sqlite3 --state-dir %h/.hermes/plugin-data/bundlebees --source bundlebees --source outbox
+SuccessExitStatus=4
 Nice=15
 IOSchedulingClass=idle
 TimeoutStartSec=300

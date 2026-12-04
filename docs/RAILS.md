@@ -69,6 +69,13 @@ pages. Sources and the authorities each may write are exactly those
 ledger is written; one run holds an exclusive lock beside the ledger. Output is
 one JSON line with per-source counts or generic error codes, never a path.
 
+Exit status is `0` when every named source reached the end of its data, `2` for
+refused configuration, `3` when a source could not be read, and `4` for a
+bounded run: at least one source still had pages pending when `--max-pages` was
+reached. An exit-4 report keeps the pages it committed and marks the capped
+source `ok: false` with `error.code: "page_cap"`; it never reports success. The
+next run resumes from the committed cursor.
+
 The runner may add `--source launcher` to admit the worker launcher's
 read-only `rizzstack.rails-export/1` pages. Because it can start outside a
 Hermes session it cannot read plugin settings or the secret store, so the
@@ -108,9 +115,10 @@ cursor matches that prefix, so the next run resumes and never double-counts.
 Use `launcher`, not this source, for a large first backfill.
 
 The shipped `contrib/systemd/bundlebees-rails-ingest.{service,timer}` units stay
-local-only (`PrivateNetwork=yes`) and are not changed by this slice. A unit that
-grants the launcher source needs network access and is a separate deployment
-decision.
+local-only (`PrivateNetwork=yes`). The service lists `SuccessExitStatus=4`, so a
+capped run remains a successful unit invocation while still reporting the
+partial result in its JSON line. A unit that grants the launcher source needs
+network access and is a separate deployment decision.
 
 The bundlebees and outbox sources refuse a state root that a group or other
 user can write or traverse (`source_unsafe`). Keep the plugin data directory

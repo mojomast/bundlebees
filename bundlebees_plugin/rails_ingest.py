@@ -29,7 +29,8 @@ it for bounded admission (worker ``usage.observed`` receipts); use ``launcher``
 for a large backfill, whose committed pages survive a later page failure and
 resume from the per-chain cursor.
 
-Exit codes: 0 every source imported, 2 configuration refused, 3 a source failed.
+Exit codes: 0 every source imported, 2 configuration refused, 3 a source failed,
+4 a bounded run where at least one source still had pages pending at the cap.
 """
 
 from __future__ import annotations
@@ -230,7 +231,13 @@ def _local_pages(name: str, ledger: str, state: str, page_limit: int, max_pages:
             has_more = bool(result["has_more"])
             if not has_more:
                 break
-    report = {"ok": True, "imported": imported, "has_more": has_more}
+    if has_more:
+        report = {"ok": False, "imported": imported, "has_more": True,
+                  "error": {"code": "page_cap"}}
+        if rebased:
+            report["rebased"] = True
+        return report
+    report = {"ok": True, "imported": imported, "has_more": False}
     if rebased:
         report["rebased"] = True
     return report
@@ -257,7 +264,10 @@ def _launcher_pages(ledger: str, source, chain: str, page_limit: int, max_pages:
             imported += page_imported
             if not has_more:
                 break
-    return {"ok": True, "imported": imported, "has_more": has_more}
+    if has_more:
+        return {"ok": False, "imported": imported, "has_more": True,
+                "error": {"code": "page_cap"}}
+    return {"ok": True, "imported": imported, "has_more": False}
 
 
 def _transport_detail(exc: BaseException) -> str:
@@ -481,6 +491,15 @@ def _target(args):
     return ledger, state, names
 
 
+def _exit_code(report: dict) -> int:
+    failures = [entry for entry in report.values() if not entry["ok"]]
+    if not failures:
+        return 0
+    if all(entry.get("error", {}).get("code") == "page_cap" for entry in failures):
+        return 4
+    return 3
+
+
 def _run_sources(ledger, state, names, args, launcher_source, launcher_chain) -> int:
     lock_path = ledger.parent / (ledger.name + ".ingest.lock")
     fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
@@ -495,9 +514,9 @@ def _run_sources(ledger, state, names, args, launcher_source, launcher_chain) ->
                         launcher_chain=launcher_chain)
     finally:
         os.close(fd)
-    ok = all(entry["ok"] for entry in report.values())
-    _print({"ok": ok, "sources": report})
-    return 0 if ok else 3
+    code = _exit_code(report)
+    _print({"ok": code == 0, "sources": report})
+    return code
 
 
 def main(argv: list[str] | None = None) -> int:
