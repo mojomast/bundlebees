@@ -2068,7 +2068,7 @@ def _prepare_worktree(workdir_value: Any, branch: str) -> Path:
 
 
 def _changed_files(workdir: Path) -> list[str]:
-    tracked = _run_git(["diff", "--name-only"], workdir).stdout.splitlines()
+    tracked = _run_git(["diff", "--name-only", "HEAD"], workdir).stdout.splitlines()
     other = _run_git(["ls-files", "--others", "--exclude-standard"], workdir).stdout.splitlines()
     files = []
     for item in [*tracked, *other]:
@@ -2084,7 +2084,44 @@ def _reset_patch(workdir: Path) -> None:
     _run_git(["clean", "-fd"], workdir, check=False)
 
 
-def _apply_patch(workdir: Path, patch: str, assigned: list[str]) -> list[str]:
+def _three_way_apply(workdir: Path, patch: str, source_rev: str, direct_error: str) -> None:
+    """Apply a source_rev patch onto a head that moved since, by three-way merge.
+
+    The patch is committed on a scratch worktree at source_rev (where it is known
+    to apply) and cherry-picked without committing onto the head. A conflict is
+    refused and the worktree is reset to the head. The scratch commit is never
+    pushed, and it skips hooks so no repository hook runs on unverified worker
+    content outside the sandbox.
+    """
+    scratch = Path(tempfile.mkdtemp(prefix="bb-3way-"))
+    tree = scratch / "tree"
+    try:
+        _run_git(["worktree", "add", "--detach", "--quiet", str(tree), source_rev], workdir)
+        put = _run_git(["apply", "-"], tree, input_text=patch, check=False)
+        if put.returncode != 0:
+            raise CliError("patch_failed", "the worker patch does not apply at source_rev: " + _tail(put.stderr),
+                           "Collect a patch against the current feature branch and retry.")
+        _run_git(["add", "-A"], tree)
+        _run_git(["-c", "user.name=bundlebees", "-c", "user.email=bundlebees@invalid",
+                  "commit", "--quiet", "--no-verify", "-m", "worker patch at source_rev"], tree)
+        sha = _run_git(["rev-parse", "HEAD"], tree).stdout.strip()
+        picked = _run_git(["cherry-pick", "--no-commit", sha], workdir, check=False)
+        if picked.returncode != 0:
+            _run_git(["cherry-pick", "--abort"], workdir, check=False)
+            _reset_patch(workdir)
+            raise CliError("patch_failed",
+                           "the worker patch conflicts with the feature head: " + _tail(picked.stderr or direct_error),
+                           "Collect a patch against the current feature branch and retry.")
+    finally:
+        _run_git(["worktree", "remove", "--force", str(tree)], workdir, check=False)
+        _run_git(["worktree", "prune"], workdir, check=False)
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def _apply_patch(
+    workdir: Path, patch: str, assigned: list[str], source_rev: str | None = None
+) -> tuple[list[str], str]:
+    """Apply ``patch`` and return (changed files, mode); mode is ``direct`` or ``three_way``."""
     patch_files = _patch_files(patch)
     if not patch_files:
         raise CliError(
@@ -2102,20 +2139,25 @@ def _apply_patch(workdir: Path, patch: str, assigned: list[str]) -> list[str]:
     check = _run_git(
         ["apply", "--check", "-"], workdir, input_text=patch, check=False
     )
+    mode = "direct"
     if check.returncode != 0:
-        raise CliError(
-            "patch_failed",
-            "the worker patch does not apply cleanly: " + _tail(check.stderr),
-            "Collect a patch against the current feature branch and retry.",
-        )
-    applied = _run_git(["apply", "-"], workdir, input_text=patch, check=False)
-    if applied.returncode != 0:
-        _reset_patch(workdir)
-        raise CliError(
-            "patch_failed",
-            "the worker patch could not be applied: " + _tail(applied.stderr),
-            "Collect a patch against the current feature branch and retry.",
-        )
+        if not source_rev:
+            raise CliError(
+                "patch_failed",
+                "the worker patch does not apply cleanly: " + _tail(check.stderr),
+                "Collect a patch against the current feature branch and retry.",
+            )
+        _three_way_apply(workdir, patch, source_rev, check.stderr)
+        mode = "three_way"
+    else:
+        applied = _run_git(["apply", "-"], workdir, input_text=patch, check=False)
+        if applied.returncode != 0:
+            _reset_patch(workdir)
+            raise CliError(
+                "patch_failed",
+                "the worker patch could not be applied: " + _tail(applied.stderr),
+                "Collect a patch against the current feature branch and retry.",
+            )
     changed = _changed_files(workdir)
     if not changed:
         _reset_patch(workdir)
@@ -2132,7 +2174,7 @@ def _apply_patch(workdir: Path, patch: str, assigned: list[str]) -> list[str]:
             "applied patch changed files outside assigned_files: " + ", ".join(outside),
             "Reject this worker result or amend the brief lease; the patch was reverted.",
         )
-    return changed
+    return changed, mode
 
 
 # ---------------------------------------------------------------------------
@@ -3475,7 +3517,7 @@ def _cmd_verify(ctx: Any, args: Any) -> int:
 
         # 3. Scope + apply to the feature branch (git apply never runs code).
         evidence["diffstat"] = _diffstat(workdir, patch)
-        changed = _apply_patch(workdir, patch, files)
+        changed, evidence["apply"] = _apply_patch(workdir, patch, files, source_rev)
         files = changed
 
         trips = _secret_trips(workdir, files, patch, source_rev=source_rev)

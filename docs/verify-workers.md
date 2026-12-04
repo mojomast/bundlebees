@@ -209,6 +209,27 @@ always returns the same verdict. The in-beat verdict stays authoritative, and
 in any other mode the closure returns it directly, so the default (`in-beat`)
 keeps the pipeline exactly as it is.
 
+## Applying the worker patch onto a moved head
+
+`hermes bundlebees verify` (the CLI verifier, `bundlebees_plugin/cli.py`)
+applies the worker patch to the checked-out feature branch before any test
+runs. The patch was made at the brief's `source_rev`, but the feature head may
+have moved since, typically because the base was merged into it. So:
+
+* the patch is applied directly when `git apply --check` accepts it
+  (`evidence.apply` is `direct`, unchanged from before);
+* otherwise it is applied by **three-way merge**: the patch is committed on a
+  scratch worktree at `source_rev` and cherry-picked onto the head without
+  committing (`evidence.apply` is `three_way`). The scratch commit is never
+  pushed and skips hooks, and the scratch worktree is removed afterwards;
+* a conflict is refused with `patch_failed`, and the worktree is reset to the
+  head (same commit, clean index and status), so nothing is committed or pushed;
+* only the patch's own files are counted, against `HEAD`. Files the base merge
+  already committed on the head are neither reported nor counted.
+
+Every other guarantee is unchanged: the scope check before any apply, the
+secret scan, sandboxed tests, and a push of the feature branch only.
+
 ## Prior art and rejected alternatives
 
 Gutting the signed-evidence fixtures to plain strings, or deleting the
