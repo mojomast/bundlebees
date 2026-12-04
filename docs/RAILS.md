@@ -69,6 +69,18 @@ pages. Sources and the authorities each may write are exactly those
 ledger is written; one run holds an exclusive lock beside the ledger. Output is
 one JSON line with per-source counts or generic error codes, never a path.
 
+The runner reports one of four exit statuses: `0` when every named source
+reached its end, `2` when configuration is refused before any work, `3` when a
+source could not be read, and `4` for a bounded run in which at least one
+source hit `--max-pages` with pages still pending. A capped source is
+`ok: false` with `error.code` = `page_cap`, `has_more: true`, and keeps the
+pages it committed, so the next run resumes. Exit `4` requires ALL failures to
+be page caps: a simultaneous read failure takes precedence and yields exit
+`3`. The tick maps exit `4` onto backlog -- report when pages landed, silence
+when none did -- and never announces DONE for it.
+`contrib/systemd/bundlebees-rails-ingest.service` sets `SuccessExitStatus=4`,
+so a capped run does not mark the unit failed.
+
 The runner may add `--source launcher` to admit the worker launcher's
 read-only `rizzstack.rails-export/1` pages. Because it can start outside a
 Hermes session it cannot read plugin settings or the secret store, so the
@@ -107,29 +119,8 @@ kill between per-page commits can leave a contiguous committed prefix; the
 cursor matches that prefix, so the next run resumes and never double-counts.
 Use `launcher`, not this source, for a large first backfill.
 
-The ingest command exits `0` when every named source reached the end of its
-data, `2` when configuration is refused before any work (a state path that does
-not exist is `not_configured` and creates no ledger), `3` when a source failed,
-and `4` for a bounded run: at least one source still had pages pending when
-`--max-pages` was reached and none failed. An exit-`4` document has `ok: false`;
-each capped source reports its committed `imported` count, `has_more: true` and
-`error.code == "page_cap"`. Pages already committed by a capped run stay
-committed, so the next run resumes from them. A readable source with nothing
-pending is the only way to report `imported: 0` with `has_more: false`. An
-unreadable state path is a failure (`source_unsafe`, exit `3`) that imports
-nothing and never leaks a path into the report.
-
-`bundlebees_plugin.rails_tick` treats an ingest exit `4` as backlog, not a
-failed tick: it returns its own success exit `0`, counts the pages every
-requested source committed, reports `has_more: true`, and never announces DONE
-or writes `rails-tick-done.json` for a bounded run. A source failure still
-degrades the tick (exit `3`), and an exit-`4` report whose sources are not
-exactly the requested set, or that carries anything other than a valid
-`page_cap` partial, is refused as `source_incomplete`.
-
 The shipped `contrib/systemd/bundlebees-rails-ingest.{service,timer}` units stay
-local-only (`PrivateNetwork=yes`). The service declares `SuccessExitStatus=4`
-inside `[Service]` so a bounded run is not marked failed by systemd. A unit that
+local-only (`PrivateNetwork=yes`) and are not changed by this slice. A unit that
 grants the launcher source needs network access and is a separate deployment
 decision.
 

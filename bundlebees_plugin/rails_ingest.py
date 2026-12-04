@@ -29,12 +29,8 @@ it for bounded admission (worker ``usage.observed`` receipts); use ``launcher``
 for a large backfill, whose committed pages survive a later page failure and
 resume from the per-chain cursor.
 
-Exit codes: 0 every source reached the end of its data, 2 configuration
-refused, 3 a source failed, 4 a bounded run (at least one source still had
-pages pending when ``--max-pages`` was reached and none failed). A bounded
-source reports ``ok: false``, its committed ``imported`` count, ``has_more:
-true`` and ``error.code == "page_cap"``; pages already committed stay committed
-and the next run resumes from them.
+Exit codes: 0 every source imported, 2 configuration refused, 3 a source failed,
+4 a bounded run where at least one source still had pages pending at the cap.
 """
 
 from __future__ import annotations
@@ -236,12 +232,11 @@ def _local_pages(name: str, ledger: str, state: str, page_limit: int, max_pages:
             if not has_more:
                 break
     if has_more:
-        return {
-            "ok": False,
-            "imported": imported,
-            "has_more": True,
-            "error": {"code": "page_cap"},
-        }
+        report = {"ok": False, "imported": imported, "has_more": True,
+                  "error": {"code": "page_cap"}}
+        if rebased:
+            report["rebased"] = True
+        return report
     report = {"ok": True, "imported": imported, "has_more": False}
     if rebased:
         report["rebased"] = True
@@ -270,12 +265,8 @@ def _launcher_pages(ledger: str, source, chain: str, page_limit: int, max_pages:
             if not has_more:
                 break
     if has_more:
-        return {
-            "ok": False,
-            "imported": imported,
-            "has_more": True,
-            "error": {"code": "page_cap"},
-        }
+        return {"ok": False, "imported": imported, "has_more": True,
+                "error": {"code": "page_cap"}}
     return {"ok": True, "imported": imported, "has_more": False}
 
 
@@ -500,6 +491,30 @@ def _target(args):
     return ledger, state, names
 
 
+def _complete_page_cap(entry) -> bool:
+    """Whether a failing entry is a complete page-cap result, not a lookalike."""
+
+    if not isinstance(entry, dict) or entry.get("ok") is not False:
+        return False
+    error = entry.get("error")
+    if not isinstance(error, dict) or error.get("code") != "page_cap":
+        return False
+    imported = entry.get("imported")
+    if isinstance(imported, bool) or not isinstance(imported, int) or imported < 0:
+        return False
+    return entry.get("has_more") is True
+
+
+def _exit_code(report: dict) -> int:
+    failures = [entry for entry in report.values()
+                if not isinstance(entry, dict) or entry.get("ok") is not True]
+    if not failures:
+        return 0
+    if all(_complete_page_cap(entry) for entry in failures):
+        return 4
+    return 3
+
+
 def _run_sources(ledger, state, names, args, launcher_source, launcher_chain) -> int:
     lock_path = ledger.parent / (ledger.name + ".ingest.lock")
     fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
@@ -514,27 +529,8 @@ def _run_sources(ledger, state, names, args, launcher_source, launcher_chain) ->
                         launcher_chain=launcher_chain)
     finally:
         os.close(fd)
-    entries = list(report.values())
-    ok = all(entry["ok"] for entry in entries)
-
-    def capped(entry) -> bool:
-        error = entry.get("error")
-        return (
-            entry.get("ok") is False
-            and entry.get("has_more") is True
-            and isinstance(error, dict)
-            and error.get("code") == "page_cap"
-        )
-
-    if ok:
-        code = 0
-    elif any(not entry["ok"] and not capped(entry) for entry in entries):
-        code = 3
-    elif any(capped(entry) for entry in entries):
-        code = 4
-    else:
-        code = 3
-    _print({"ok": ok, "sources": report})
+    code = _exit_code(report)
+    _print({"ok": code == 0, "sources": report})
     return code
 
 
@@ -569,4 +565,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(main())
