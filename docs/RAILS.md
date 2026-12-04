@@ -69,6 +69,22 @@ pages. Sources and the authorities each may write are exactly those
 ledger is written; one run holds an exclusive lock beside the ledger. Output is
 one JSON line with per-source counts or generic error codes, never a path.
 
+The runner reports one of four exit statuses: `0` when every named source
+reached its end, `2` when configuration is refused before any work, `3` when a
+source could not be read, and `4` for a bounded run in which at least one
+source hit `--max-pages` with pages still pending. A capped source is
+`ok: false` with `error.code` = `page_cap`, `has_more: true`, and keeps the
+pages it committed, so the next run resumes. Exit `4` requires ALL failures to
+be page caps: a simultaneous read failure takes precedence and yields exit
+`3`. The tick maps exit `4` onto backlog -- report when pages landed, silence
+when none did -- and never announces DONE for it. An exit-`4` report whose source
+set is not exactly the requested set is refused as `source_incomplete`, and so is
+one that carries a top-level error or a contradictory entry; the set mismatch is
+checked first, so it reports `source_incomplete` even when an entry also carries
+another error code. The tick's own exit for a bounded run is `0`.
+`contrib/systemd/bundlebees-rails-ingest.service` sets `SuccessExitStatus=4`,
+so a capped run does not mark the unit failed.
+
 The runner may add `--source launcher` to admit the worker launcher's
 read-only `rizzstack.rails-export/1` pages. Because it can start outside a
 Hermes session it cannot read plugin settings or the secret store, so the
@@ -108,9 +124,9 @@ cursor matches that prefix, so the next run resumes and never double-counts.
 Use `launcher`, not this source, for a large first backfill.
 
 The shipped `contrib/systemd/bundlebees-rails-ingest.{service,timer}` units stay
-local-only (`PrivateNetwork=yes`) and are not changed by this slice. A unit that
-grants the launcher source needs network access and is a separate deployment
-decision.
+local-only (`PrivateNetwork=yes`). The service lists `SuccessExitStatus=4` so a
+bounded run is not marked failed by systemd. A unit that grants the launcher
+source needs network access and is a separate deployment decision.
 
 The bundlebees and outbox sources refuse a state root that a group or other
 user can write or traverse (`source_unsafe`). Keep the plugin data directory
