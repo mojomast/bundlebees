@@ -69,6 +69,26 @@ class _PageFailure(Exception):
         self.cause = cause
 
 
+def _page_count(value) -> int:
+    """A page's imported count: a non-negative int, never coerced."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise _Refused("page_facts")
+    return value
+
+
+def _page_flag(value) -> bool:
+    """A page's has_more flag: a real bool, never coerced from a missing or truthy value."""
+    if not isinstance(value, bool):
+        raise _Refused("page_facts")
+    return value
+
+
+def _page_mapping(value) -> dict:
+    if not isinstance(value, dict):
+        raise _Refused("page_facts")
+    return value
+
+
 def _source(name: str, state: str):
     authorities = {"imported_observation"}
     if name == "bundlebees":
@@ -227,8 +247,9 @@ def _local_pages(name: str, ledger: str, state: str, page_limit: int, max_pages:
                 rebased = True
                 source = pinned
                 result = importer.import_once(source, limit=page_limit)
-            imported += int(result["imported"])
-            has_more = bool(result["has_more"])
+            result = _page_mapping(result)
+            imported += _page_count(result.get("imported"))
+            has_more = _page_flag(result.get("has_more"))
             if not has_more:
                 break
     if has_more:
@@ -247,8 +268,11 @@ def _launcher_page(led, importer, source, chain: str, page_limit: int) -> tuple[
     pos = led.import_cursor(chain)
     if pos["state"] != "active":
         raise _Refused("source_fork")
-    report = source.import_into(importer, chain, cursor=pos["next_seq"] - 1, limit=page_limit)
-    return int(report["ledger"].get("imported", 0)), bool(report["has_more"])
+    report = _page_mapping(
+        source.import_into(importer, chain, cursor=pos["next_seq"] - 1, limit=page_limit)
+    )
+    ledger_facts = _page_mapping(report.get("ledger"))
+    return _page_count(ledger_facts.get("imported")), _page_flag(report.get("has_more"))
 
 
 def _launcher_pages(ledger: str, source, chain: str, page_limit: int, max_pages: int) -> dict:
@@ -299,17 +323,24 @@ def _stage_launcher_pages(source, chain: str, cursor: int, page_limit: int,
             report = source.fetch(chain, after=cursor, limit=page_limit)
         except Exception as exc:  # noqa: BLE001 - re-raised with the failing cursor
             raise _PageFailure(cursor, exc) from None
-        gaps = report.get("gaps") or []
+        if not isinstance(report, dict):
+            raise _PageFailure(cursor, _Refused("page_facts"))
+        gaps = report.get("gaps", [])
+        if not isinstance(gaps, list):
+            raise _PageFailure(cursor, _Refused("page_facts"))
         if gaps:
             from .rails_remote_source import ExportGapDetected
 
             raise _PageFailure(
                 cursor, ExportGapDetected("peer export has a cursor gap", gaps, report=report)
             )
-        records = list(report.get("events") or [])
+        records = report.get("events")
+        more = report.get("has_more")
+        if not isinstance(records, list) or not isinstance(more, bool):
+            raise _PageFailure(cursor, _Refused("page_facts"))
         if records:
-            staged.append(records)
-        if not report.get("has_more"):
+            staged.append(list(records))
+        if not more:
             return staged
         cursor = _next_cursor(report, cursor)
     raise _PageFailure(cursor, _Refused("max_pages_exceeded"))
@@ -368,7 +399,7 @@ def _launcher_rails_pages(ledger: str, source, chain: str, page_limit: int,
         _preflight_origin_page(led, chain, records)
         imported = 0
         for page in staged:
-            imported += int(led.import_origin_page(chain, page).get("imported", 0))
+            imported += _page_count(_page_mapping(led.import_origin_page(chain, page)).get("imported"))
     return {"ok": True, "imported": imported, "has_more": False}
 
 
