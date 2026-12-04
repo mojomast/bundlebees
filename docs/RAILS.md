@@ -129,3 +129,13 @@ owner-only (`0700`). A plain file beside the contract directories under
 from a pinned checkout with no network and the ledger directory as the only
 writable path. The Orbit Rails reader (`orbitdesktop contrib/rails_server`)
 then serves that ledger read-only.
+
+The scheduled tick (`bundlebees_plugin.rails_tick`) runs that ingest and reads
+an exit-4 status as backlog, not failure: the tick itself exits `0` with
+`has_more: true` and a `report` decision, or `silent` when it imported nothing
+and little remains, and it never reports `done` and never writes a done-marker,
+so the next tick resumes from the committed cursor. A source that could not be
+read still degrades the tick: exit `3` with `source_unavailable`. A capped
+report is accepted only when it names exactly the requested sources and carries
+no top-level error; otherwise the tick refuses it as `source_incomplete`
+instead of treating a partial page as proof of backlog.
