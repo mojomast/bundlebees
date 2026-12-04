@@ -152,6 +152,15 @@
         "tests/test_rails_ingest_completeness.py::test_the_unit_check_decides_padding_line_endings_and_a_repeated_section"
       ],
       "verification": "test"
+    },
+    {
+      "id": "AC-018",
+      "regression": true,
+      "statement": "The unit check reads physical lines only: it splits the unit on newline, strips one trailing carriage return from each line, and refuses a unit carrying any other line-break character -- U+2028, U+2029, U+0085, vertical tab or form feed -- one refusal row per character, because those characters cannot separate settings in a unit and a parser that splits on them counts an assignment hidden inside another line's text. It also refuses a NUL byte anywhere in the unit, and text that is not decodable UTF-8 (an unpaired surrogate or a replacement character), and it refuses an internal tab in the key and an equals sign inside the value by the same sole-token rule that refuses `4 3`. Each case has its own row.",
+      "tests": [
+        "tests/test_rails_ingest_completeness.py::test_the_unit_check_refuses_every_other_line_break_and_malformed_bytes"
+      ],
+      "verification": "test"
     }
   ],
   "authorization": {
@@ -213,7 +222,7 @@
       "notes": "Records the four exit codes, the page_cap code, the tick's mapping of exit 4 to backlog, and the unit's SuccessExitStatus=4."
     }
   ],
-  "notes": "r9 is r8 (104b2b04) with AC-008 and AC-017 replaced, as ordered in OR-0062, after the host's third systemd-parser finding at #361 head d222207 (a continuation backslash on ExecStart= swallows the next line). The check no longer emulates systemd's parser: it accepts one canonical form -- exactly one plain SuccessExitStatus= assignment in [Service] with a non-empty value -- and refuses every other shape (line continuation, more than one assignment, outside [Service], empty value, missing), so no accumulate/reset rule has to be modelled and systemd's quoting and drop-in semantics never matter. The check is deliberately stricter than systemd; the shipped unit stays one line, SuccessExitStatus=4. Only AC-008, AC-017, notes, source_rev and targets differ from r8; every other AC, and outcome, interfaces, scope, risk, verification and tdd, are byte-identical to r8. The (superseded) r9 RED was one tests-only commit directly on the declared base 5dfb0c87: 3b5bb96 on red/perf-p7-ingest-semantics-r10, +686 in the two cited files, no other path, zero deleted lines. It is r8's RED (48c8aeb) with the r8 helper replaced by the strict check and one refusal row per refused shape, including the host's continuation case, and the old accumulate and reset cases as refusals. The r8 contract (104b2b04) and its RED (48c8aeb) stay, uncited. r8 in turn is r7 (a1170a5e) with the reset rule's direction corrected. r10 is r9 (358279ee) with AC-008 and AC-017 tightened after the host's findings at #361 head e2cfb48: the section regex recognises any [Name] header, so [X-Local] and every other extension section end [Service] instead of leaving it current, and the accepted value is exactly 4, so a line carrying another status code (4 3) is refused rather than read as success for a real failure. The check still models no systemd rule; it refuses more. r11 is r10 (b80c254d) with the adversarial pass OR-0065 required before the host request: AC-017 now decides and pins the six shapes that pass named, and the RED carries one row for each. Probed on a user-manager unit (systemd 255): the effective SuccessExitStatus is 4 for a plain line, for = padded with spaces or tabs, for CRLF line endings and for a repeated [Service] header, and it is empty for a lowercase successexitstatus= (keys are case-sensitive); systemd 255 also applies the setting of a BOM-prefixed file, and the check refuses a BOM anyway rather than depend on that leniency -- the one deliberate divergence, disclosed. The RED is one tests-only commit directly on the declared base 5dfb0c87: e1ce0e25 on red/perf-p7-ingest-semantics-r13, +743 in the two cited files, no other path, zero deleted lines (53 tests at the RED: 28 failed, 25 passed, 0 errors; tests/test_rails_tick.py 17/17 at the RED and at the base). It supersedes 1299a92 (r11's RED), which is no longer cited. Only AC-017's statement and tests, notes, source_rev and targets differ from r10. The r10 approval line for b80c254d was not used: the pass found the decisions unpinned, which the review request requires, so r11 supersedes it before anything was frozen. r10 in turn tightened AC-008 and AC-017 after the host's findings at #361 head e2cfb48c. r12 is r11 with the two AC-017 fixture gaps the host found at #361 head 4dff3ed closed: the BOM row repeats the [Service] header so the refusal cannot come from the BOM breaking that header, the check refuses a file beginning with a BOM explicitly before reading any line, and a duplicate whose last assignment is 4 is a row, so a last-assignment-wins parser cannot satisfy the table. AC-017's statement is unchanged; only its tests, notes, source_rev and targets move. r13 moves notes only: r12's notes carried r11's RED sentence and never stated r12's own RED, which was the contradiction.",
+  "notes": "The RED is 337324bddb87fc451539429a85ced3830df99cd9 on red/perf-p7-ingest-semantics-r14, one tests-only commit directly on the declared base 5dfb0c87: 54 tests in the three cited files, 28 failed and 26 passed, 0 errors. It supersedes every earlier RED of this contract, none of which is cited. The check no longer models systemd: it accepts one canonical form -- exactly one plain SuccessExitStatus= assignment in [Service] with a non-empty value -- and refuses every other shape. It reads physical lines only (split on newline, one trailing CR stripped) and refuses a unit carrying any other line-break character (U+2028, U+2029, U+0085, vertical tab, form feed), a NUL byte, or undecodable text. Those decisions are pinned one row per case in AC-018. AC-018 is a regression guard rather than a failing RED case: the corrected check lives in the RED's own test file, so the row passes at the RED by design; the guard catches a parser that goes back to str.splitlines or normalises the key or value. The shipped unit stays one line, SuccessExitStatus=4. Every other AC, and outcome, interfaces, scope, risk, verification and tdd, are unchanged from the frozen 5388695d, which is superseded and never merged. Authored by the outside reviewer; approval is the owner's line.",
   "outcome": {
     "observable_behavior": [
       "a timer that caps its pages no longer reports success while work is still pending",
@@ -260,13 +269,13 @@
       "tests/test_rails_tick.py"
     ]
   },
-  "source_rev": "e1ce0e25a79ed69e560d2396b63f23b198773d41",
+  "source_rev": "337324bddb87fc451539429a85ced3830df99cd9",
   "supersedes": [],
   "targets": [
     {
       "base": "5dfb0c8731d2243fdc789958a641713d61fbc6bf",
-      "red": "e1ce0e25a79ed69e560d2396b63f23b198773d41",
-      "red_branch": "red/perf-p7-ingest-semantics-r13",
+      "red": "337324bddb87fc451539429a85ced3830df99cd9",
+      "red_branch": "red/perf-p7-ingest-semantics-r14",
       "repo": "mojomast/bundlebees"
     }
   ],
@@ -284,13 +293,13 @@
   },
   "review": {
     "status": "approved",
-    "approved_by": "Kyle: approved: perf-p7-ingest-semantics 5388695dca48db144771758af1951548731fd7a65c340a44db33d8c783f35502 (RED e1ce0e25a79ed69e560d2396b63f23b198773d41 on red/perf-p7-ingest-semantics-r13) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
-    "approved_at": "2026-12-04T04:13:52Z",
-    "contract_sha256": "5388695dca48db144771758af1951548731fd7a65c340a44db33d8c783f35502",
+    "approved_by": "Kyle: approved: perf-p7-ingest-semantics d825c749b4e85fc24e4f081f0e9e2d08fd7cc1b107592f4c278a2fb28b7c4008 (RED 337324bddb87fc451539429a85ced3830df99cd9 on red/perf-p7-ingest-semantics-r14) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
+    "approved_at": "2026-12-04T04:59:05Z",
+    "contract_sha256": "d825c749b4e85fc24e4f081f0e9e2d08fd7cc1b107592f4c278a2fb28b7c4008",
     "test_collection": {
-      "manifest_sha256": "59325f332092dcf61508ba3201115f88eda586f8b2dfea6865c46ae81c0f9eea",
-      "source_rev": "e1ce0e25a79ed69e560d2396b63f23b198773d41",
-      "collected": 53
+      "manifest_sha256": "899249e503edcd398926b1b8c5c8c206e7e2e0ff060d0d2dd6b755e67b492ef9",
+      "source_rev": "337324bddb87fc451539429a85ced3830df99cd9",
+      "collected": 54
     }
   }
 }
