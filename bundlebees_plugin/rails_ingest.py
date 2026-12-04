@@ -325,8 +325,8 @@ def _stage_launcher_pages(source, chain: str, cursor: int, page_limit: int,
             raise _PageFailure(cursor, exc) from None
         if not isinstance(report, dict):
             raise _PageFailure(cursor, _Refused("page_facts"))
-        gaps = report.get("gaps", [])
-        if not isinstance(gaps, list):
+        gaps = report.get("gaps")
+        if not isinstance(gaps, list):  # the export report always carries gaps
             raise _PageFailure(cursor, _Refused("page_facts"))
         if gaps:
             from .rails_remote_source import ExportGapDetected
