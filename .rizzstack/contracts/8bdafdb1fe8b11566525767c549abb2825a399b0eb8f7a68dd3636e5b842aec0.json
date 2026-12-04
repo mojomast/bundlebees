@@ -168,11 +168,11 @@
   "notes": "Authored by the outside reviewer at the owner's request (2026-12-03, \"help advance the project by claiming tasks and doing them yourself\"); the outside reviewer cannot approve its own contract, so approval is the owner's line. Origin: rizzstack codemap gap 20 and workflow#205. The RED is one tests-only commit, 03922a23 on red/verify-three-way-apply, directly on base 5dfb0c87 (+216, tests/test_verify_three_way.py only). At the RED: 5 tests, 4 failed (AC-001, AC-003, AC-004, AC-005: patch_failed on the moved head, or no apply key in the evidence), 1 passed (AC-002, a regression guard: today's refusal is already clean). Mutants run against a scratch prototype, all killed: no reset on conflict (AC-002), changed files from the unstaged diff only (AC-005), mode never three_way (AC-005), the three-way step commits instead of staging (AC-005), apply --reject instead of a merge (AC-005), mode always three_way (AC-003). tests/test_cli.py is listed as a test file so AC-006 can cite it; it is frozen, not edited. revision.py, sandbox.py and leases.py are prohibited: the source_rev, sandbox and lease checks must not move.",
   "review": {
     "status": "approved",
-    "approved_by": "Kyle: approved: verify-three-way-apply 8bdafdb1fe8b11566525767c549abb2825a399b0eb8f7a68dd3636e5b842aec0 (RED 03922a2364c5cd644edca12e1d024abf738a20de on red/verify-three-way-apply) \u2014 relayed by the outside reviewer from the owner's typed \"approved.\" of 2026-12-03 23:30 local, answering the request for this contract.",
-    "approved_at": "2026-12-04T04:45:13Z",
+    "approved_by": "Kyle: approved: verify-three-way-apply 8bdafdb1fe8b11566525767c549abb2825a399b0eb8f7a68dd3636e5b842aec0 (RED 03922a2364c5cd644edca12e1d024abf738a20de on red/verify-three-way-apply).",
+    "approved_at": "2026-12-04T16:09:27Z",
     "contract_sha256": "8bdafdb1fe8b11566525767c549abb2825a399b0eb8f7a68dd3636e5b842aec0",
     "test_collection": {
-      "manifest_sha256": "324d754e7e713b9cdcdb381d3adad4ce709647e538495c11e688d393142d8159",
+      "manifest_sha256": "3b18b2eb2b56a0d352954470e63bd99438dc91deaf144db1053fcee757bc4140",
       "source_rev": "03922a2364c5cd644edca12e1d024abf738a20de",
       "collected": 37
     }
