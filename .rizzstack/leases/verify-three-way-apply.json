@@ -3,14 +3,14 @@
   "contract_id": "verify-three-way-apply",
   "contract_sha256": "576c0c4f6909cd0464b2827abae5516676c32550243a5e20b911f6b6da96e20c",
   "derived_from": {
-    "approved_at": "2026-12-04T18:55:00Z",
+    "approved_at": "2026-12-04T18:41:25Z",
     "approved_by": "Kyle: approved: verify-three-way-apply 576c0c4f6909cd0464b2827abae5516676c32550243a5e20b911f6b6da96e20c (RED 03922a2364c5cd644edca12e1d024abf738a20de on red/verify-three-way-apply) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
     "contract": ".rizzstack/contracts/576c0c4f6909cd0464b2827abae5516676c32550243a5e20b911f6b6da96e20c.json"
   },
   "id": "verify-three-way-apply",
   "lease_version": "rizzstack.lease/1",
   "review": {
-    "approved_at": "2026-12-04T18:55:00Z",
+    "approved_at": "2026-12-04T18:41:25Z",
     "approved_by": "Kyle: approved: verify-three-way-apply 576c0c4f6909cd0464b2827abae5516676c32550243a5e20b911f6b6da96e20c (RED 03922a2364c5cd644edca12e1d024abf738a20de on red/verify-three-way-apply) \u2014 issued by the outside reviewer under Kyle's delegation of 2026-12-02 19:06 (rizzstack#90 OR-0014).",
     "note": "contract_sha256 names the approved frozen contract; scope and source_rev are its verbatim scope",
     "status": "frozen"
