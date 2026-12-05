@@ -28,6 +28,7 @@ from .adapters import UnsupportedAdapter
 from . import contract as _contract
 from . import contract_drift as _contract_drift
 from . import contracts as _contracts
+from . import dispatch as _payload
 from . import attribution as _attribution
 from . import flags
 from . import leases as _leases
@@ -502,6 +503,16 @@ def _dispatched(
     return _ok(**out)
 
 
+_FIX_PAYLOAD_PIN = (
+    "Point the payload variable at an existing absolute directory (or unset it); nothing was dispatched."
+)
+
+
+_FIX_LEASE_PIN = (
+    "Fix the payload pin, then record the lease with `hermes bundlebees lease <attempt_id> --brief <file>` before verify."
+)
+
+
 def _record_dispatch(state_dir: Path | None, attempt_id: Any, brief: Mapping[str, Any]) -> dict[str, Any]:
     """Write the immutable coordinator lease and a metrics event for a new attempt.
 
@@ -518,6 +529,10 @@ def _record_dispatch(state_dir: Path | None, attempt_id: Any, brief: Mapping[str
         _leases.record_lease(state_dir, attempt_id, brief)
     except _leases.LeaseError as exc:
         return {"lease_recorded": False, "lease_code": exc.code, "lease_fix": exc.fix}
+    except _payload.PayloadError as exc:
+        # A pin that broke after the launcher accepted the attempt: the attempt
+        # stands but has no lease, so verify will refuse it (fail closed).
+        return {"lease_recorded": False, "lease_code": exc.code, "lease_fix": exc.fix or _FIX_LEASE_PIN}
     try:
         _metrics.append_event(
             state_dir,
@@ -868,6 +883,13 @@ def _dispatch(
             "the plugin data directory is unavailable, so the coordinator lease cannot be recorded",
             "Run bundlebees inside Hermes so plugin_data_dir is available; nothing was dispatched.",
         )
+
+    # The lease records the payload this coordinator serves; an unusable pin
+    # must refuse by name before the launcher or any state is touched.
+    try:
+        _payload.collect_payload()
+    except _payload.PayloadError as exc:
+        return _err(exc.code, exc.error, exc.fix or _FIX_PAYLOAD_PIN)
 
     attached = _attach_accepted_findings(brief, state_dir)
     if isinstance(attached, str):
