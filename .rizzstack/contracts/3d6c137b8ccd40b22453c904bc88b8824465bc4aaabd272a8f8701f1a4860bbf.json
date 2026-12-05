@@ -87,7 +87,7 @@
       "notes": "Also catches dispatch.PayloadError and returns {lease_recorded: False, lease_code: exc.code, lease_fix: exc.fix or a fixed fallback naming `hermes bundlebees lease`}, like the existing LeaseError branch."
     }
   ],
-  "notes": "Authored by the outside reviewer under the owner's overnight grant to draft contracts and REDs (2026-12-05); approval is the owner's line. Origin: card t_6d758286; the coordinator located the path in its OR-0138 reply, and the reviewer's own probe on main also found that the launcher is called before the error, so the attempt is left without a lease. The card asked for provenance_unavailable or workflow_unavailable; the contract keeps PayloadError's existing codes (payload_source_missing, payload_source_invalid), which the CLI already reports for the same condition. The RED is one tests-only commit, 86da8a93 on red/dispatch-payload-pin, directly on base 8d1320e8 (tests/test_dispatch_payload_pin.py: 9 collected ids, 6 from two parametrized functions; 8 fail at the RED, and the 1 that passes is AC-005 regression). A prototype (+22 lines in tools.py) passes all 9; the dispatch, lease, tool and contract suites give 295 passed; the full suite shows the same 128 environment failures as main and no new one. r2 (2026-12-05, outside reviewer), after host review on bundlebees#376 at de3d70af: AC-004 now requires the PayloadError's own code, matching the interface notes and the outcome, and names payload_source_missing only for the missing-directory case the test exercises. No test, test id, scope entry, target or source_rev changed.",
+  "notes": "Authored by the outside reviewer under the owner's overnight grant to draft contracts and REDs (2026-12-05); approval is the owner's line. Origin: card t_6d758286; the coordinator located the path in its OR-0138 reply, and the reviewer's own probe on main also found that the launcher is called before the error, so the attempt is left without a lease. The card asked for provenance_unavailable or workflow_unavailable; the contract keeps PayloadError's existing codes (payload_source_missing, payload_source_invalid), which the CLI already reports for the same condition. The RED is one tests-only commit, 86da8a93 on red/dispatch-payload-pin, directly on base 8d1320e8 (tests/test_dispatch_payload_pin.py: 9 collected ids, 6 from two parametrized functions; 8 fail at the RED, and the 1 that passes is AC-005 regression). A prototype (+22 lines in tools.py) passes all 9; the dispatch, lease, tool and contract suites give 295 passed; the full suite shows the same 128 environment failures as main and no new one. r2 replaces the never-merged r1 05eb9ef0 (frozen only on lease PR bundlebees#376, so it is not listed in supersedes; card t_8192e05b) (2026-12-05, outside reviewer), after host review on bundlebees#376 at de3d70af: AC-004 now requires the PayloadError's own code, matching the interface notes and the outcome, and names payload_source_missing only for the missing-directory case the test exercises. No test, test id, scope entry, target or source_rev changed.",
   "outcome": {
     "observable_behavior": [
       "an unusable payload pin returns {ok: false} with the PayloadError's code (payload_source_missing for a missing directory or a non-directory, payload_source_invalid for a relative path), an error naming the variable, and a non-empty fix; never internal_error",
@@ -132,9 +132,7 @@
     ]
   },
   "source_rev": "86da8a934a2f37af55fbe509eac7c1c30bee9b93",
-  "supersedes": [
-    "05eb9ef06c8b3490fef7ba495458920adae93fdf3f6cebb3d9e4efdcee03dfbf"
-  ],
+  "supersedes": [],
   "targets": [
     {
       "base": "8d1320e81e7dd64468dbef7fa2797f5320e9112e",
