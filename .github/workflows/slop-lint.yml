@@ -42,7 +42,13 @@ jobs:
         env:
           PYTHONPATH: tools/slop-lint
           TRUSTED_REV: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: python3 -m slop_lint check . --baseline slop-baseline.json --pass-on-unpruned --frozen-tests-from "$TRUSTED_REV" | tee "$RUNNER_TEMP/slop.txt"
+        # Fail closed before git sees the value: only a full commit id is a trusted base.
+        run: |
+          if ! [[ "$TRUSTED_REV" =~ ^[0-9a-f]{40}$ ]] || [[ "$TRUSTED_REV" =~ ^0+$ ]]; then
+            echo "slop-lint: this event names no trusted base revision; refusing to read leases" >&2
+            exit 2
+          fi
+          python3 -m slop_lint check . --baseline slop-baseline.json --pass-on-unpruned --frozen-tests-from "$TRUSTED_REV" | tee "$RUNNER_TEMP/slop.txt"
       - name: Append the report to the job summary
         if: always()
         env:
