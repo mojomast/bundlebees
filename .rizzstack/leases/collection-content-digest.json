@@ -1,0 +1,44 @@
+{
+ "branch": "feat/collection-content-digest",
+ "contract_id": "collection-content-digest",
+ "contract_sha256": "ec476c886cd5adc72aa2d74c1bf3e52a232b39a939f3c72c53c4c01a39c281f5",
+ "derived_from": {
+  "approved_at": "2026-12-05T03:41:21Z",
+  "approved_by": "Kyle: approved: collection-content-digest ec476c886cd5adc72aa2d74c1bf3e52a232b39a939f3c72c53c4c01a39c281f5 (RED c3b8351806a96dfb2ba58126b5678a85a8f6b689 on red/collection-content-digest).",
+  "contract": ".rizzstack/contracts/ec476c886cd5adc72aa2d74c1bf3e52a232b39a939f3c72c53c4c01a39c281f5.json"
+ },
+ "id": "collection-content-digest",
+ "lease_version": "rizzstack.lease/1",
+ "review": {
+  "approved_at": "2026-12-05T03:41:21Z",
+  "approved_by": "Kyle: approved: collection-content-digest ec476c886cd5adc72aa2d74c1bf3e52a232b39a939f3c72c53c4c01a39c281f5 (RED c3b8351806a96dfb2ba58126b5678a85a8f6b689 on red/collection-content-digest).",
+  "note": "contract_sha256 names the approved frozen contract; scope and source_rev are its verbatim scope",
+  "status": "frozen"
+ },
+ "scope": {
+  "assigned_files": [
+   "bundlebees_plugin/tdd.py",
+   "bundlebees_plugin/acdd_cli.py"
+  ],
+  "prohibited": [
+   "CHANGELOG.md",
+   ".rizzstack/**",
+   ".github/**",
+   "bundlebees_plugin/contract.py",
+   "bundlebees_plugin/sandbox.py",
+   "bundlebees_plugin/leases.py"
+  ],
+  "read_only": [
+   ".github/workflows/ci.yml",
+   "pyproject.toml",
+   "tests/test_collection.py",
+   "tests/test_cli_acdd.py"
+  ],
+  "test_files": [
+   "tests/test_collection_content_digest.py"
+  ]
+ },
+ "slice": "COLLECTION-CONTENT-DIGEST",
+ "source_rev": "c3b8351806a96dfb2ba58126b5678a85a8f6b689",
+ "verify_sha": "c3b8351806a96dfb2ba58126b5678a85a8f6b689"
+}
