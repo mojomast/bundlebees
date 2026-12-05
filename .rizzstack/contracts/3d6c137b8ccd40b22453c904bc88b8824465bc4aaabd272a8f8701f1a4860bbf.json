@@ -1,0 +1,167 @@
+{
+  "acceptance_criteria": [
+    {
+      "id": "AC-001",
+      "regression": false,
+      "statement": "With WORKFLOW_SRC set to a missing directory, a regular file or a relative path, tools._dispatch returns ok false with code payload_source_missing, payload_source_missing or payload_source_invalid respectively, an error naming WORKFLOW_SRC and a non-empty fix.",
+      "tests": [
+        "tests/test_dispatch_payload_pin.py::test_an_unusable_pin_is_refused_by_name"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-002",
+      "regression": false,
+      "statement": "In each of those cases the launcher's create is never called and no file is written under the plugin state directory.",
+      "tests": [
+        "tests/test_dispatch_payload_pin.py::test_an_unusable_pin_never_reaches_the_launcher"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-003",
+      "regression": false,
+      "statement": "The bundlebees_dispatch tool handler returns code payload_source_missing for a missing WORKFLOW_SRC directory, not internal_error, and the launcher is not called.",
+      "tests": [
+        "tests/test_dispatch_payload_pin.py::test_the_tool_handler_returns_the_named_code"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-004",
+      "regression": false,
+      "statement": "If the pin is unusable when the coordinator lease is recorded, _record_dispatch returns lease_recorded false with lease_code equal to the PayloadError's own code and a non-empty lease_fix instead of raising; for a WORKFLOW_SRC naming a missing directory, as the test sets it, that code is payload_source_missing.",
+      "tests": [
+        "tests/test_dispatch_payload_pin.py::test_a_pin_that_breaks_after_launch_is_an_unrecorded_lease"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-005",
+      "regression": true,
+      "statement": "With no payload pin configured, dispatch still reaches the launcher once and does not return internal_error.",
+      "tests": [
+        "tests/test_dispatch_payload_pin.py::test_with_no_pin_configured_dispatch_still_reaches_the_launcher"
+      ],
+      "verification": "test"
+    }
+  ],
+  "authorization": {
+    "human_gates": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish"
+    ],
+    "not_authorized": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish",
+      "restart",
+      "force-push",
+      "branch deletion",
+      "edit approved tests"
+    ]
+  },
+  "contract_version": "acdd/1",
+  "evidence_required": [
+    "red",
+    "green",
+    "review"
+  ],
+  "id": "dispatch-payload-pin",
+  "interfaces": [
+    {
+      "change": "modify",
+      "kind": "function",
+      "name": "bundlebees_plugin.tools._dispatch",
+      "notes": "After the state_dir check and before attaching findings, recording gate findings, attribution or the launcher, call dispatch.collect_payload(); on dispatch.PayloadError return _err(exc.code, exc.error, exc.fix or a fixed fallback). collect_payload only resolves paths; the payload digest is still taken once, by record_lease."
+    },
+    {
+      "change": "modify",
+      "kind": "function",
+      "name": "bundlebees_plugin.tools._record_dispatch",
+      "notes": "Also catches dispatch.PayloadError and returns {lease_recorded: False, lease_code: exc.code, lease_fix: exc.fix or a fixed fallback naming `hermes bundlebees lease`}, like the existing LeaseError branch."
+    }
+  ],
+  "notes": "Authored by the outside reviewer under the owner's overnight grant to draft contracts and REDs (2026-12-05); approval is the owner's line. Origin: card t_6d758286; the coordinator located the path in its OR-0138 reply, and the reviewer's own probe on main also found that the launcher is called before the error, so the attempt is left without a lease. The card asked for provenance_unavailable or workflow_unavailable; the contract keeps PayloadError's existing codes (payload_source_missing, payload_source_invalid), which the CLI already reports for the same condition. The RED is one tests-only commit, 86da8a93 on red/dispatch-payload-pin, directly on base 8d1320e8 (tests/test_dispatch_payload_pin.py: 9 collected ids, 6 from two parametrized functions; 8 fail at the RED, and the 1 that passes is AC-005 regression). A prototype (+22 lines in tools.py) passes all 9; the dispatch, lease, tool and contract suites give 295 passed; the full suite shows the same 128 environment failures as main and no new one. r2 replaces the never-merged r1 05eb9ef0 (frozen only on lease PR bundlebees#376, so it is not listed in supersedes; card t_8192e05b) (2026-12-05, outside reviewer), after host review on bundlebees#376 at de3d70af: AC-004 now requires the PayloadError's own code, matching the interface notes and the outcome, and names payload_source_missing only for the missing-directory case the test exercises. No test, test id, scope entry, target or source_rev changed.",
+  "outcome": {
+    "observable_behavior": [
+      "an unusable payload pin returns {ok: false} with the PayloadError's code (payload_source_missing for a missing directory or a non-directory, payload_source_invalid for a relative path), an error naming the variable, and a non-empty fix; never internal_error",
+      "in that case the launcher is never called and nothing is written to the plugin state directory",
+      "the tool handler returns the same named code",
+      "a pin that breaks after the launcher accepted the attempt yields lease_recorded false with lease_code set to the PayloadError's code and a non-empty lease_fix",
+      "with no payload pin configured, dispatch reaches the launcher exactly as before"
+    ],
+    "summary": "Card t_6d758286, reproduced on main 8d1320e8: with WORKFLOW_SRC naming a missing directory, a regular file or a relative path, the bundlebees_dispatch tool calls the launcher first. It then records the coordinator lease, which runs dispatch.collect_payload() and raises dispatch.PayloadError. _record_dispatch catches only LeaseError, so the error reaches the tool boundary's catch-all: the envelope reads internal_error, and the attempt the launcher just accepted has no lease. The fix checks the configured payload pins before any side effect and returns the PayloadError's own code, error and fix; a pin that breaks after the launcher accepted the attempt is reported as an unrecorded lease with its code."
+  },
+  "risk": {
+    "blast_radius": "the bundlebees_dispatch tool, which starts every worker attempt",
+    "reasons": [
+      "a check placed after the launcher call would still leave attempts without a lease",
+      "a check that refused when no pin is configured would stop all dispatch",
+      "mapping the error must not swallow other exceptions the catch-all reports"
+    ],
+    "tier": "medium"
+  },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/tools.py"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      ".github/**",
+      "slop-baseline.json",
+      "bundlebees_plugin/dispatch.py",
+      "bundlebees_plugin/leases.py",
+      "bundlebees_plugin/sandbox.py",
+      "bundlebees_plugin/contracts.py",
+      "bundlebees_plugin/contract_gate.py"
+    ],
+    "read_only": [
+      "pyproject.toml",
+      "tests/test_attach_findings_flag.py",
+      "tests/test_contract_enforcement.py"
+    ],
+    "test_files": [
+      "tests/test_dispatch_payload_pin.py"
+    ]
+  },
+  "source_rev": "86da8a934a2f37af55fbe509eac7c1c30bee9b93",
+  "supersedes": [],
+  "targets": [
+    {
+      "base": "8d1320e81e7dd64468dbef7fa2797f5320e9112e",
+      "red": "86da8a934a2f37af55fbe509eac7c1c30bee9b93",
+      "red_branch": "red/dispatch-payload-pin",
+      "repo": "mojomast/bundlebees"
+    }
+  ],
+  "tdd": {
+    "applicable": true
+  },
+  "title": "an unusable payload pin refuses bundlebees_dispatch by name, before the launcher",
+  "verification": {
+    "commands": [
+      "env -u PYTHONPATH -u VIRTUAL_ENV -u WORKFLOW_SRC python3 -m pytest -q -p no:cacheprovider tests/test_dispatch_payload_pin.py tests/test_attach_findings_flag.py tests/test_contract_enforcement.py tests/test_gate_report_only.py",
+      "env -u PYTHONPATH -u VIRTUAL_ENV -u WORKFLOW_SRC python3 -m pytest -q -p no:cacheprovider tests"
+    ],
+    "independent": true,
+    "integration": true
+  },
+  "review": {
+    "status": "approved",
+    "approved_by": "Kyle: approved: dispatch-payload-pin 3d6c137b8ccd40b22453c904bc88b8824465bc4aaabd272a8f8701f1a4860bbf (RED 86da8a934a2f37af55fbe509eac7c1c30bee9b93 on red/dispatch-payload-pin).",
+    "approved_at": "2026-12-05T15:35:47Z",
+    "contract_sha256": "3d6c137b8ccd40b22453c904bc88b8824465bc4aaabd272a8f8701f1a4860bbf",
+    "test_collection": {
+      "manifest_sha256": "46e8c2cb89eb3931d892eb33d07aa90f164aeaf8b3bcc4de1f98597fbe0272d4",
+      "source_rev": "86da8a934a2f37af55fbe509eac7c1c30bee9b93",
+      "collected": 9
+    }
+  }
+}
