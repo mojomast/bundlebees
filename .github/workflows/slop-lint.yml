@@ -21,6 +21,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The trusted base revision below must be present to read its leases.
+          fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -31,13 +33,20 @@ jobs:
       # Blocking ratchet: fails on findings above the committed baseline (new or
       # higher counts) and on a missing or invalid baseline. Entries that no longer
       # occur are tolerated (--pass-on-unpruned); shrink the baseline with `prune`.
+      # A test file named in a lease's scope.test_files is exempt from the
+      # complexity rule only as the lease is committed on the base this change
+      # merges into, never as the change itself carries it.
       - name: Run slop-lint against the baseline
+        id: slop
         shell: bash
         env:
           PYTHONPATH: tools/slop-lint
-        run: python3 -m slop_lint check . --baseline slop-baseline.json --pass-on-unpruned | tee "$RUNNER_TEMP/slop.txt"
+          TRUSTED_REV: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 -m slop_lint check . --baseline slop-baseline.json --pass-on-unpruned --frozen-tests-from "$TRUSTED_REV" | tee "$RUNNER_TEMP/slop.txt"
       - name: Append the report to the job summary
         if: always()
+        env:
+          SLOP_OUTCOME: ${{ steps.slop.outcome }}
         run: |
           {
             echo "## slop-lint"
@@ -46,7 +55,9 @@ jobs:
               echo '```'
               cat "$RUNNER_TEMP/slop.txt"
               echo '```'
-            else
+            elif [ "$SLOP_OUTCOME" = "success" ]; then
               echo "No findings above the baseline."
+            else
+              echo "slop-lint failed without a report (outcome: $SLOP_OUTCOME); see the step log."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
