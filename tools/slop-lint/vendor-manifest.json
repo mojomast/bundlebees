@@ -1,9 +1,9 @@
 {
   "files": [
     {
-      "bytes": 3223,
+      "bytes": 4969,
       "path": "README.md",
-      "sha256": "45d5556f285cac724157e006d9a4c13af948ba80c5be44446525549fb36ba2fd"
+      "sha256": "79f801ba070a75c665123a94e016bc15e2d219875234800dfb7147abb3b63d85"
     },
     {
       "bytes": 106,
@@ -21,9 +21,9 @@
       "sha256": "dcbb5c16960aa7eac865b62f7a425dd91d4660df2cbe955d631a5f9c15387129"
     },
     {
-      "bytes": 6814,
+      "bytes": 12808,
       "path": "slop_lint/cli.py",
-      "sha256": "c1bc11a002cfa9f1facfb5a68a8ada39dc9328b3f95f197ccb437d6d7ecbb395"
+      "sha256": "fce26598c6313149cb562ae381b62604c5dfde8ad8ef7ccdd49d66107fa72f6b"
     },
     {
       "bytes": 1947,
@@ -37,7 +37,7 @@
     }
   ],
   "schema": "rizzstack.slop-lint-vendor/1",
-  "source_commit": "c8ef4c8e62ea550e1541fd0562c857404f900bdb",
+  "source_commit": "7124c6d7155f07b3cc4e4a86bff30b889cb29efd",
   "source_path": "tools/slop-lint",
   "source_repo": "mojomast/workflow"
 }
