@@ -1,18 +1,18 @@
 {
   "branch": "feat/dispatch-payload-pin",
   "contract_id": "dispatch-payload-pin",
-  "contract_sha256": "05eb9ef06c8b3490fef7ba495458920adae93fdf3f6cebb3d9e4efdcee03dfbf",
+  "contract_sha256": "3d6c137b8ccd40b22453c904bc88b8824465bc4aaabd272a8f8701f1a4860bbf",
   "derived_from": {
-    "approved_at": "2026-12-05T15:00:45Z",
-    "approved_by": "Kyle: approved: dispatch-payload-pin 05eb9ef06c8b3490fef7ba495458920adae93fdf3f6cebb3d9e4efdcee03dfbf (RED 86da8a934a2f37af55fbe509eac7c1c30bee9b93 on red/dispatch-payload-pin).",
-    "contract": ".rizzstack/contracts/05eb9ef06c8b3490fef7ba495458920adae93fdf3f6cebb3d9e4efdcee03dfbf.json"
+    "approved_at": "2026-12-05T15:35:47Z",
+    "approved_by": "Kyle: approved: dispatch-payload-pin 3d6c137b8ccd40b22453c904bc88b8824465bc4aaabd272a8f8701f1a4860bbf (RED 86da8a934a2f37af55fbe509eac7c1c30bee9b93 on red/dispatch-payload-pin).",
+    "contract": ".rizzstack/contracts/3d6c137b8ccd40b22453c904bc88b8824465bc4aaabd272a8f8701f1a4860bbf.json"
   },
   "id": "dispatch-payload-pin",
   "lease_version": "rizzstack.lease/1",
   "review": {
-    "approved_at": "2026-12-05T15:00:45Z",
-    "approved_by": "Kyle: approved: dispatch-payload-pin 05eb9ef06c8b3490fef7ba495458920adae93fdf3f6cebb3d9e4efdcee03dfbf (RED 86da8a934a2f37af55fbe509eac7c1c30bee9b93 on red/dispatch-payload-pin).",
-    "note": "contract_sha256 names the approved frozen contract; scope and source_rev are its verbatim scope",
+    "approved_at": "2026-12-05T15:35:47Z",
+    "approved_by": "Kyle: approved: dispatch-payload-pin 3d6c137b8ccd40b22453c904bc88b8824465bc4aaabd272a8f8701f1a4860bbf (RED 86da8a934a2f37af55fbe509eac7c1c30bee9b93 on red/dispatch-payload-pin).",
+    "note": "r2 replaces r1 after host review at de3d70af; source_rev and slice branch unchanged; no scope entry, test file or test id changed.",
     "status": "frozen"
   },
   "scope": {
