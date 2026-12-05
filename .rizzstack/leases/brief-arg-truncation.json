@@ -1,18 +1,18 @@
 {
-  "branch": "feat/brief-arg-truncation",
+  "branch": "feat/brief-arg-truncation-r2",
   "contract_id": "brief-arg-truncation",
-  "contract_sha256": "750eaa25fde00649b0d37b7eb4fd161b143c0876096861c258ab36918534a87c",
+  "contract_sha256": "ea0ba61b7b8f679f24b0bccc693593625a514285eb3af38c7ab60258f329b513",
   "derived_from": {
-    "approved_at": "2026-12-05T15:01:01Z",
-    "approved_by": "Kyle: approved: brief-arg-truncation 750eaa25fde00649b0d37b7eb4fd161b143c0876096861c258ab36918534a87c (RED f1a65b1b4acda09a3062fb57b7f93427fa82d14d on red/brief-arg-truncation).",
-    "contract": ".rizzstack/contracts/750eaa25fde00649b0d37b7eb4fd161b143c0876096861c258ab36918534a87c.json"
+    "approved_at": "2026-12-05T15:36:05Z",
+    "approved_by": "Kyle: approved: brief-arg-truncation ea0ba61b7b8f679f24b0bccc693593625a514285eb3af38c7ab60258f329b513 (RED 68be904ef6598d36dc3c43a7151184d81005f7f9 on red/brief-arg-truncation-r2).",
+    "contract": ".rizzstack/contracts/ea0ba61b7b8f679f24b0bccc693593625a514285eb3af38c7ab60258f329b513.json"
   },
   "id": "brief-arg-truncation",
   "lease_version": "rizzstack.lease/1",
   "review": {
-    "approved_at": "2026-12-05T15:01:01Z",
-    "approved_by": "Kyle: approved: brief-arg-truncation 750eaa25fde00649b0d37b7eb4fd161b143c0876096861c258ab36918534a87c (RED f1a65b1b4acda09a3062fb57b7f93427fa82d14d on red/brief-arg-truncation).",
-    "note": "contract_sha256 names the approved frozen contract; scope and source_rev are its verbatim scope",
+    "approved_at": "2026-12-05T15:36:05Z",
+    "approved_by": "Kyle: approved: brief-arg-truncation ea0ba61b7b8f679f24b0bccc693593625a514285eb3af38c7ab60258f329b513 (RED 68be904ef6598d36dc3c43a7151184d81005f7f9 on red/brief-arg-truncation-r2).",
+    "note": "r2 replaces r1 after host review at a24528e5; the lease now names feat/brief-arg-truncation-r2 and source_rev 68be904e so the new RED is an ancestor of the slice; no scope entry, test file or test id changed.",
     "status": "frozen"
   },
   "scope": {
@@ -37,6 +37,6 @@
     ]
   },
   "slice": "brief-arg-truncation",
-  "source_rev": "f1a65b1b4acda09a3062fb57b7f93427fa82d14d",
-  "verify_sha": "f1a65b1b4acda09a3062fb57b7f93427fa82d14d"
+  "source_rev": "68be904ef6598d36dc3c43a7151184d81005f7f9",
+  "verify_sha": "68be904ef6598d36dc3c43a7151184d81005f7f9"
 }

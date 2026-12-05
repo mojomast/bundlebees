@@ -3,9 +3,11 @@
     {
       "id": "AC-001",
       "regression": false,
-      "statement": "A brief string cut off at its end is refused as brief_invalid with an error that contains the length received and calls it a likely truncation.",
+      "statement": "A brief string cut off at its end, inside a quoted value, or inside a true/false/null literal is refused as brief_invalid with an error that calls it a likely truncation; for the cut at the end and inside a quoted value the error also contains the length received.",
       "tests": [
-        "tests/test_brief_arg_truncation.py::test_a_string_cut_at_the_end_is_named_a_likely_truncation"
+        "tests/test_brief_arg_truncation.py::test_a_string_cut_at_the_end_is_named_a_likely_truncation",
+        "tests/test_brief_arg_truncation.py::test_a_string_cut_inside_a_quoted_value_is_named_a_likely_truncation",
+        "tests/test_brief_arg_truncation.py::test_a_string_cut_inside_a_literal_is_named_a_likely_truncation"
       ],
       "verification": "test"
     },
@@ -71,19 +73,19 @@
       "change": "modify",
       "kind": "function",
       "name": "bundlebees_plugin.tools._gate",
-      "notes": "For a string brief: an empty or whitespace-only string is refused as brief_invalid 'brief is an empty string'. A json.JSONDecodeError is refused as brief_invalid with error 'brief JSON ends early at char <pos> of <len> received (<msg>); the argument was likely truncated' when pos is at or past the end of the string without trailing whitespace, otherwise 'brief is not valid JSON: <msg> at char <pos> of <len> received'. Both use one fix text naming the object form and resending unchanged. No other refusal changes."
+      "notes": "For a string brief: an empty or whitespace-only string is refused as brief_invalid 'brief is an empty string'. A json.JSONDecodeError is refused as brief_invalid with error 'brief JSON ends early at char <pos> of <len> received (<msg>); the argument was likely truncated' when the decoder stopped at the end of the string (ignoring trailing whitespace), or reported an unterminated string (it then points at the opening quote, not the end), or the rest of the string from the error position is a non-empty proper prefix of true, false or null; otherwise 'brief is not valid JSON: <msg> at char <pos> of <len> received'. Both use one fix text naming the object form and resending unchanged. No other refusal changes."
     }
   ],
-  "notes": "Authored by the outside reviewer under the owner's overnight grant to draft contracts and REDs (2026-12-05); approval is the owner's line. Origin: card t_2b802eca, with the cause from the coordinator's OR-0144 reply. The refused briefs were cut off in the tool argument; calls of 10,091 and 10,564 characters succeeded in the same session, so there is no size limit to add. The second defect in that reply (an ASCII re-serialisation that changed the inline contract's hash) is a coordinator process issue, not code. No bundlebees command takes a brief file for dispatch, so the fix text does not name one. The RED is one tests-only commit, f1a65b1b on red/brief-arg-truncation, directly on base 213d847b (tests/test_brief_arg_truncation.py: 6 tests; 4 fail at the RED, and the 2 that pass are AC-004 regression). A prototype (+19/-6 lines in tools.py) passes all 6; the dispatch-related suites give 70 passed; the full suite shows the same 128 environment failures as main and no new one.",
+  "notes": "Authored by the outside reviewer under the owner's overnight grant to draft contracts and REDs (2026-12-05); approval is the owner's line. Origin: card t_2b802eca, with the cause from the coordinator's OR-0144 reply. The refused briefs were cut off in the tool argument; calls of 10,091 and 10,564 characters succeeded in the same session, so there is no size limit to add. The second defect in that reply (an ASCII re-serialisation that changed the inline contract's hash) is a coordinator process issue, not code. No bundlebees command takes a brief file for dispatch, so the fix text does not name one. r2 replaces the never-merged r1 750eaa25 (frozen only on lease PR bundlebees#377, so it is not listed in supersedes; card t_8192e05b) (2026-12-05, outside reviewer), after host review on bundlebees#377 at a24528e5: Python's decoder reports a cut inside a quoted value at the opening quote, so r1's end-of-input rule missed it; the rule now also covers an unterminated string and a partial literal, and the RED adds those two cases. The RED is one tests-only commit, 68be904e on red/brief-arg-truncation-r2, directly on base 44451b34 (tests/test_brief_arg_truncation.py: 8 tests; 6 fail at the RED, and the 2 that pass are AC-004 regression). A prototype (+27/-6 lines in tools.py) passes all 8, and the dispatch, tool and contract suites give 72 passed.",
   "outcome": {
     "observable_behavior": [
-      "a brief string cut off at its end is refused as brief_invalid with an error naming the decode position, the length received and a likely truncation",
+      "a brief string cut off at its end, inside a quoted value or inside a true/false/null literal is refused as brief_invalid with an error naming the decode position, the length received and a likely truncation",
       "a brief string broken before its end is refused as brief_invalid with an error naming the decode position and the length received, and not calling it a truncation",
       "the fix for an unparseable brief string names the object form and resending unchanged, and no longer mentions arrays",
       "an empty or whitespace-only brief string is refused as brief_invalid naming an empty string",
       "a whole brief, as an object or as a JSON string, passes the gate as before; a JSON string that is not an object is still refused as not an object"
     ],
-    "summary": "Card t_2b802eca. The coordinator's four brief_invalid refusals were a brief passed to bundlebees_dispatch as a JSON string whose last character had been cut off in the tool argument (rizzstack#90, the OR-0144 reply). The tool answered 'brief is not valid JSON' with a fix about 'a JSON-encoded string of an array', which pointed nowhere near the cause. An unparseable brief string now reports the decode position and the length received, calls an error at the end of the string a likely truncation, and gives a fix that points to the object form and to resending the brief unchanged. An empty string is refused by name. Whole briefs, as objects or strings, pass the gate exactly as before."
+    "summary": "Card t_2b802eca. The coordinator's four brief_invalid refusals were a brief passed to bundlebees_dispatch as a JSON string whose last character had been cut off in the tool argument (rizzstack#90, the OR-0144 reply). The tool answered 'brief is not valid JSON' with a fix about 'a JSON-encoded string of an array', which pointed nowhere near the cause. An unparseable brief string now reports the decode position and the length received, calls a likely truncation an error at the end of the string, inside a string that never closes, or inside a partial true, false or null, and gives a fix that points to the object form and to resending the brief unchanged. An empty string is refused by name. Whole briefs, as objects or strings, pass the gate exactly as before."
   },
   "risk": {
     "blast_radius": "the error text of one refusal in the bundlebees_dispatch tool; nothing that dispatches changes",
@@ -114,13 +116,13 @@
       "tests/test_brief_arg_truncation.py"
     ]
   },
-  "source_rev": "f1a65b1b4acda09a3062fb57b7f93427fa82d14d",
+  "source_rev": "68be904ef6598d36dc3c43a7151184d81005f7f9",
   "supersedes": [],
   "targets": [
     {
-      "base": "213d847bb63aa0aecd3b148001c04ece1747249d",
-      "red": "f1a65b1b4acda09a3062fb57b7f93427fa82d14d",
-      "red_branch": "red/brief-arg-truncation",
+      "base": "44451b34cd887aae8455fa388eb23bcf514c142e",
+      "red": "68be904ef6598d36dc3c43a7151184d81005f7f9",
+      "red_branch": "red/brief-arg-truncation-r2",
       "repo": "mojomast/bundlebees"
     }
   ],
@@ -138,13 +140,13 @@
   },
   "review": {
     "status": "approved",
-    "approved_by": "Kyle: approved: brief-arg-truncation 750eaa25fde00649b0d37b7eb4fd161b143c0876096861c258ab36918534a87c (RED f1a65b1b4acda09a3062fb57b7f93427fa82d14d on red/brief-arg-truncation).",
-    "approved_at": "2026-12-05T15:01:01Z",
-    "contract_sha256": "750eaa25fde00649b0d37b7eb4fd161b143c0876096861c258ab36918534a87c",
+    "approved_by": "Kyle: approved: brief-arg-truncation ea0ba61b7b8f679f24b0bccc693593625a514285eb3af38c7ab60258f329b513 (RED 68be904ef6598d36dc3c43a7151184d81005f7f9 on red/brief-arg-truncation-r2).",
+    "approved_at": "2026-12-05T15:36:05Z",
+    "contract_sha256": "ea0ba61b7b8f679f24b0bccc693593625a514285eb3af38c7ab60258f329b513",
     "test_collection": {
-      "manifest_sha256": "560902462183e8aed2d1265809d90f06a90e33c29021dc86ade1f6a39b55509e",
-      "source_rev": "f1a65b1b4acda09a3062fb57b7f93427fa82d14d",
-      "collected": 6
+      "manifest_sha256": "0484b81e7653bd37c61880bc81bc063b14284c1874465d219b00d1e6da92206d",
+      "source_rev": "68be904ef6598d36dc3c43a7151184d81005f7f9",
+      "collected": 8
     }
   }
 }
