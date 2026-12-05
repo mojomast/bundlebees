@@ -921,8 +921,12 @@ def content_digest(manifest: Mapping[str, Any]) -> str:
     if missing:
         raise TddError("tests_not_collected", f"collected-test manifest lacks {', '.join(missing)}",
                        "Collect the tests again with `contract freeze --workdir <repo>`.")
+    ids = manifest["collected_ids"]
+    if not isinstance(ids, (list, tuple)) or not all(isinstance(item, str) for item in ids):
+        raise TddError("tests_not_collected", "collected-test manifest collected_ids is not a list of strings",
+                       "Collect the tests again with `contract freeze --workdir <repo>`.")
     content = {field: manifest[field] for field in CONTENT_FIELDS}
-    content["collected_ids"] = sorted(set(str(item) for item in content["collected_ids"]))
+    content["collected_ids"] = sorted(set(ids))
     return hashlib.sha256(_canonical(content)).hexdigest()
 
 
