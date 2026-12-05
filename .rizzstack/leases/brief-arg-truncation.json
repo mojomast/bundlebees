@@ -1,18 +1,18 @@
 {
-  "branch": "feat/brief-arg-truncation-r2",
+  "branch": "feat/brief-arg-truncation-r3",
   "contract_id": "brief-arg-truncation",
-  "contract_sha256": "ea0ba61b7b8f679f24b0bccc693593625a514285eb3af38c7ab60258f329b513",
+  "contract_sha256": "8000f9c105efecafafb41001a35f18087837a854530f1f7bd830bed93b64cff8",
   "derived_from": {
-    "approved_at": "2026-12-05T15:36:05Z",
-    "approved_by": "Kyle: approved: brief-arg-truncation ea0ba61b7b8f679f24b0bccc693593625a514285eb3af38c7ab60258f329b513 (RED 68be904ef6598d36dc3c43a7151184d81005f7f9 on red/brief-arg-truncation-r2).",
-    "contract": ".rizzstack/contracts/ea0ba61b7b8f679f24b0bccc693593625a514285eb3af38c7ab60258f329b513.json"
+    "approved_at": "2026-12-05T16:50:23Z",
+    "approved_by": "Kyle: approved: brief-arg-truncation 8000f9c105efecafafb41001a35f18087837a854530f1f7bd830bed93b64cff8 (RED 8c50505f12a71031ceed4d4986a9fdd018e7898d on red/brief-arg-truncation-r3).",
+    "contract": ".rizzstack/contracts/8000f9c105efecafafb41001a35f18087837a854530f1f7bd830bed93b64cff8.json"
   },
   "id": "brief-arg-truncation",
   "lease_version": "rizzstack.lease/1",
   "review": {
-    "approved_at": "2026-12-05T15:36:05Z",
-    "approved_by": "Kyle: approved: brief-arg-truncation ea0ba61b7b8f679f24b0bccc693593625a514285eb3af38c7ab60258f329b513 (RED 68be904ef6598d36dc3c43a7151184d81005f7f9 on red/brief-arg-truncation-r2).",
-    "note": "r2 replaces r1 after host review at a24528e5; the lease now names feat/brief-arg-truncation-r2 and source_rev 68be904e so the new RED is an ancestor of the slice; no scope entry, test file or test id changed.",
+    "approved_at": "2026-12-05T16:50:23Z",
+    "approved_by": "Kyle: approved: brief-arg-truncation 8000f9c105efecafafb41001a35f18087837a854530f1f7bd830bed93b64cff8 (RED 8c50505f12a71031ceed4d4986a9fdd018e7898d on red/brief-arg-truncation-r3).",
+    "note": "r3 replaces r2 after host review at 619acab; the lease now names feat/brief-arg-truncation-r3 and source_rev 8c50505f so the new RED is an ancestor of the slice. Scope is the contract verbatim; the frozen test file is unchanged, but the RED is a new commit, so the collected ids moved with it (14 ids, 12 failing and 2 passing at the RED).",
     "status": "frozen"
   },
   "scope": {
@@ -37,6 +37,6 @@
     ]
   },
   "slice": "brief-arg-truncation",
-  "source_rev": "68be904ef6598d36dc3c43a7151184d81005f7f9",
-  "verify_sha": "68be904ef6598d36dc3c43a7151184d81005f7f9"
+  "source_rev": "8c50505f12a71031ceed4d4986a9fdd018e7898d",
+  "verify_sha": "8c50505f12a71031ceed4d4986a9fdd018e7898d"
 }
