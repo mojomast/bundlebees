@@ -909,6 +909,23 @@ def collection_digest(manifest: Mapping[str, Any]) -> str:
     ).hexdigest()
 
 
+#: The manifest fields that define *what was collected*; everything else (time, sandbox
+#: backend, signature, private fields) is provenance and never changes the content digest.
+CONTENT_FIELDS = ("collection_version", "contract_id", "contract_sha256", "source_rev",
+                  "test_fingerprints", "methods", "collected_ids", "resolved")
+
+
+def content_digest(manifest: Mapping[str, Any]) -> str:
+    """SHA-256 of the defining fields only: stable across runs, hosts and keys."""
+    missing = [field for field in CONTENT_FIELDS if field not in manifest]
+    if missing:
+        raise TddError("tests_not_collected", f"collected-test manifest lacks {', '.join(missing)}",
+                       "Collect the tests again with `contract freeze --workdir <repo>`.")
+    content = {field: manifest[field] for field in CONTENT_FIELDS}
+    content["collected_ids"] = sorted(set(str(item) for item in content["collected_ids"]))
+    return hashlib.sha256(_canonical(content)).hexdigest()
+
+
 def collection_path(state_dir: os.PathLike[str] | str, contract_id: str, contract_sha256: str) -> Path:
     """Return the manifest path for exactly one contract hash."""
     _check_id(contract_id)

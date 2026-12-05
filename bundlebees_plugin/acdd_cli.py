@@ -392,6 +392,7 @@ def cmd_contract(ctx: Any, args: Any) -> int:
                              "Check the plugin state directory.") from exc
             test_collection = {
                 "manifest_sha256": digest,
+                "content_sha256": tdd.content_digest(manifest),
                 "source_rev": str(validated["source_rev"]),
                 "collected": len(manifest["collected_ids"]),
             }
