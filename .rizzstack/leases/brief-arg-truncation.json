@@ -1,0 +1,42 @@
+{
+  "branch": "feat/brief-arg-truncation-r2",
+  "contract_id": "brief-arg-truncation",
+  "contract_sha256": "ea0ba61b7b8f679f24b0bccc693593625a514285eb3af38c7ab60258f329b513",
+  "derived_from": {
+    "approved_at": "2026-12-05T15:36:05Z",
+    "approved_by": "Kyle: approved: brief-arg-truncation ea0ba61b7b8f679f24b0bccc693593625a514285eb3af38c7ab60258f329b513 (RED 68be904ef6598d36dc3c43a7151184d81005f7f9 on red/brief-arg-truncation-r2).",
+    "contract": ".rizzstack/contracts/ea0ba61b7b8f679f24b0bccc693593625a514285eb3af38c7ab60258f329b513.json"
+  },
+  "id": "brief-arg-truncation",
+  "lease_version": "rizzstack.lease/1",
+  "review": {
+    "approved_at": "2026-12-05T15:36:05Z",
+    "approved_by": "Kyle: approved: brief-arg-truncation ea0ba61b7b8f679f24b0bccc693593625a514285eb3af38c7ab60258f329b513 (RED 68be904ef6598d36dc3c43a7151184d81005f7f9 on red/brief-arg-truncation-r2).",
+    "note": "r2 replaces r1 after host review at a24528e5; the lease now names feat/brief-arg-truncation-r2 and source_rev 68be904e so the new RED is an ancestor of the slice; no scope entry, test file or test id changed.",
+    "status": "frozen"
+  },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/tools.py"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      ".github/**",
+      "slop-baseline.json",
+      "bundlebees_plugin/brief.py",
+      "bundlebees_plugin/contracts.py",
+      "bundlebees_plugin/contract_gate.py"
+    ],
+    "read_only": [
+      "pyproject.toml",
+      "tests/test_preflight_require_contract.py"
+    ],
+    "test_files": [
+      "tests/test_brief_arg_truncation.py"
+    ]
+  },
+  "slice": "brief-arg-truncation",
+  "source_rev": "68be904ef6598d36dc3c43a7151184d81005f7f9",
+  "verify_sha": "68be904ef6598d36dc3c43a7151184d81005f7f9"
+}
