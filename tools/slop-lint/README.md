@@ -39,6 +39,25 @@ path:line: rule: message
 
 `prune` rewrites the baseline with only the counts that still occur and never raises a count. New findings are never added by `prune`; they must be reviewed first.
 
+## Frozen test files
+
+A RED test file frozen by a contract can't be edited by the slice that makes it pass, so a `complexity` finding in it can't be refactored away. `--frozen-tests-from REV` (on `check`, `baseline` and `prune`) skips the `complexity` rule, and only that rule, for those files:
+
+- **Which files.** A file is skipped only if both hold:
+  - its own path is `tests/**/test_*.py` (first directory `tests`, file name `test_*.py`);
+  - it is named in `scope.test_files` of a lease under `.rizzstack/leases/` committed at `REV`.
+
+  A lease that names a product file, a helper or a `conftest.py` exempts nothing.
+- **Which leases.** Leases are read with git from the commit `REV` resolves to, never from the working tree. A lease added or widened by the change being checked therefore exempts nothing.
+  - A lease that isn't valid JSON, has no `scope`, or whose `test_files` isn't a list of canonical relative paths contributes nothing at all.
+  - Run from the repository root.
+- **Errors.** An unresolvable `REV`, or no git repository, is a usage error (`2`). Without the option, nothing is exempt.
+- **Other rules still apply.** Every other rule still applies to frozen files. A baseline entry for a newly exempt file becomes a stale entry, which `--pass-on-unpruned` tolerates.
+
+CI passes the commit the change merges into: the pull request's base sha, the merge group's base sha, or the commit a push replaced. It checks out with `fetch-depth: 0` so that commit is present. Only leases already merged through a reviewed lease PR count.
+
+The vendored copies in hyvv, bundlebees and uirizz get the module through their vendor sync. Each needs the same two-line change in its own slop-lint workflow before the exemption applies there.
+
 ## Exit codes
 
 | Code | Meaning |
