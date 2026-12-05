@@ -1,0 +1,48 @@
+{
+ "branch": "feat/slop-lint-frozen-tests-port",
+ "contract_id": "slop-lint-frozen-tests-port",
+ "contract_sha256": "672134aa205e7f8ceb1be13987a8b77d45510273747b14db5c4b8f5131828014",
+ "derived_from": {
+  "approved_at": "2026-12-05T03:41:41Z",
+  "approved_by": "Kyle: approved: slop-lint-frozen-tests-port 672134aa205e7f8ceb1be13987a8b77d45510273747b14db5c4b8f5131828014 (RED 5a7755fe3f56302d7fbda80d4783a1446286a127 on red/slop-lint-frozen-tests-port).",
+  "contract": ".rizzstack/contracts/672134aa205e7f8ceb1be13987a8b77d45510273747b14db5c4b8f5131828014.json"
+ },
+ "id": "slop-lint-frozen-tests-port",
+ "lease_version": "rizzstack.lease/1",
+ "review": {
+  "approved_at": "2026-12-05T03:41:41Z",
+  "approved_by": "Kyle: approved: slop-lint-frozen-tests-port 672134aa205e7f8ceb1be13987a8b77d45510273747b14db5c4b8f5131828014 (RED 5a7755fe3f56302d7fbda80d4783a1446286a127 on red/slop-lint-frozen-tests-port).",
+  "note": "contract_sha256 names the approved frozen contract; scope and source_rev are its verbatim scope",
+  "status": "frozen"
+ },
+ "scope": {
+  "assigned_files": [
+   "tools/slop-lint/README.md",
+   "tools/slop-lint/slop_lint/cli.py",
+   "tools/slop-lint/vendor-manifest.json",
+   ".github/workflows/slop-lint.yml"
+  ],
+  "prohibited": [
+   "CHANGELOG.md",
+   ".rizzstack/**",
+   "slop-baseline.json",
+   ".github/CODEOWNERS",
+   ".github/workflows/ci.yml",
+   ".github/workflows/review-rerun.yml",
+   "scripts/vendor_slop_lint.py",
+   "bundlebees_plugin/**"
+  ],
+  "read_only": [
+   "pyproject.toml"
+  ],
+  "test_files": [
+   "tests/test_slop_lint_frozen_tests.py",
+   "tests/test_slop_lint_workflow.py",
+   "tests/test_vendor_slop_lint.py",
+   "tests/test_slop_baseline.py"
+  ]
+ },
+ "slice": "SLOP-LINT-FROZEN-TESTS-PORT",
+ "source_rev": "5a7755fe3f56302d7fbda80d4783a1446286a127",
+ "verify_sha": "5a7755fe3f56302d7fbda80d4783a1446286a127"
+}
