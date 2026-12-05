@@ -1,0 +1,42 @@
+{
+  "branch": "feat/brief-arg-truncation",
+  "contract_id": "brief-arg-truncation",
+  "contract_sha256": "750eaa25fde00649b0d37b7eb4fd161b143c0876096861c258ab36918534a87c",
+  "derived_from": {
+    "approved_at": "2026-12-05T15:01:01Z",
+    "approved_by": "Kyle: approved: brief-arg-truncation 750eaa25fde00649b0d37b7eb4fd161b143c0876096861c258ab36918534a87c (RED f1a65b1b4acda09a3062fb57b7f93427fa82d14d on red/brief-arg-truncation).",
+    "contract": ".rizzstack/contracts/750eaa25fde00649b0d37b7eb4fd161b143c0876096861c258ab36918534a87c.json"
+  },
+  "id": "brief-arg-truncation",
+  "lease_version": "rizzstack.lease/1",
+  "review": {
+    "approved_at": "2026-12-05T15:01:01Z",
+    "approved_by": "Kyle: approved: brief-arg-truncation 750eaa25fde00649b0d37b7eb4fd161b143c0876096861c258ab36918534a87c (RED f1a65b1b4acda09a3062fb57b7f93427fa82d14d on red/brief-arg-truncation).",
+    "note": "contract_sha256 names the approved frozen contract; scope and source_rev are its verbatim scope",
+    "status": "frozen"
+  },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/tools.py"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      ".github/**",
+      "slop-baseline.json",
+      "bundlebees_plugin/brief.py",
+      "bundlebees_plugin/contracts.py",
+      "bundlebees_plugin/contract_gate.py"
+    ],
+    "read_only": [
+      "pyproject.toml",
+      "tests/test_preflight_require_contract.py"
+    ],
+    "test_files": [
+      "tests/test_brief_arg_truncation.py"
+    ]
+  },
+  "slice": "brief-arg-truncation",
+  "source_rev": "f1a65b1b4acda09a3062fb57b7f93427fa82d14d",
+  "verify_sha": "f1a65b1b4acda09a3062fb57b7f93427fa82d14d"
+}
