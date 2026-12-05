@@ -1,18 +1,18 @@
 {
-  "branch": "feat/brief-arg-truncation-r3",
+  "branch": "feat/brief-arg-truncation-r4",
   "contract_id": "brief-arg-truncation",
-  "contract_sha256": "8000f9c105efecafafb41001a35f18087837a854530f1f7bd830bed93b64cff8",
+  "contract_sha256": "52851d33232825c3f03be4803fa95a66cc0183f7c2e657f7eadd451cc212c0e3",
   "derived_from": {
-    "approved_at": "2026-12-05T16:50:23Z",
-    "approved_by": "Kyle: approved: brief-arg-truncation 8000f9c105efecafafb41001a35f18087837a854530f1f7bd830bed93b64cff8 (RED 8c50505f12a71031ceed4d4986a9fdd018e7898d on red/brief-arg-truncation-r3).",
-    "contract": ".rizzstack/contracts/8000f9c105efecafafb41001a35f18087837a854530f1f7bd830bed93b64cff8.json"
+    "approved_at": "2026-12-05T20:09:44Z",
+    "approved_by": "Kyle: approved: brief-arg-truncation 52851d33232825c3f03be4803fa95a66cc0183f7c2e657f7eadd451cc212c0e3 (RED 08be24bc771f2b7a88d96c48a89034792335d116 on red/brief-arg-truncation-r4).",
+    "contract": ".rizzstack/contracts/52851d33232825c3f03be4803fa95a66cc0183f7c2e657f7eadd451cc212c0e3.json"
   },
   "id": "brief-arg-truncation",
   "lease_version": "rizzstack.lease/1",
   "review": {
-    "approved_at": "2026-12-05T16:50:23Z",
-    "approved_by": "Kyle: approved: brief-arg-truncation 8000f9c105efecafafb41001a35f18087837a854530f1f7bd830bed93b64cff8 (RED 8c50505f12a71031ceed4d4986a9fdd018e7898d on red/brief-arg-truncation-r3).",
-    "note": "r3 replaces r2 after host review at 619acab; the lease now names feat/brief-arg-truncation-r3 and source_rev 8c50505f so the new RED is an ancestor of the slice. Scope is the contract verbatim; the frozen test file is unchanged, but the RED is a new commit, so the collected ids moved with it (14 ids, 12 failing and 2 passing at the RED).",
+    "approved_at": "2026-12-05T20:09:44Z",
+    "approved_by": "Kyle: approved: brief-arg-truncation 52851d33232825c3f03be4803fa95a66cc0183f7c2e657f7eadd451cc212c0e3 (RED 08be24bc771f2b7a88d96c48a89034792335d116 on red/brief-arg-truncation-r4).",
+    "note": "contract_sha256 names the approved frozen r4 contract; scope and source_rev are its verbatim scope. r4 moves from the r3 frozen at this path: a cut is named only where its token can stand, against the unstripped remainder, with a value position required for - and partial literals and a preceding digit for . and exponent markers; malformed input is never truncated and blank is empty. Collection at the RED 08be24bc: 23 ids, 13 failing and 10 passing, all 10 passing are regression cases. Scope is unchanged; the lease names feat/brief-arg-truncation-r4 so the new RED is an ancestor of the slice.",
     "status": "frozen"
   },
   "scope": {
@@ -37,6 +37,6 @@
     ]
   },
   "slice": "brief-arg-truncation",
-  "source_rev": "8c50505f12a71031ceed4d4986a9fdd018e7898d",
-  "verify_sha": "8c50505f12a71031ceed4d4986a9fdd018e7898d"
+  "source_rev": "08be24bc771f2b7a88d96c48a89034792335d116",
+  "verify_sha": "08be24bc771f2b7a88d96c48a89034792335d116"
 }
