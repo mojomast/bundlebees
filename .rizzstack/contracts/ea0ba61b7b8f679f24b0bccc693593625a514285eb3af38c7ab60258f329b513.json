@@ -76,7 +76,7 @@
       "notes": "For a string brief: an empty or whitespace-only string is refused as brief_invalid 'brief is an empty string'. A json.JSONDecodeError is refused as brief_invalid with error 'brief JSON ends early at char <pos> of <len> received (<msg>); the argument was likely truncated' when the decoder stopped at the end of the string (ignoring trailing whitespace), or reported an unterminated string (it then points at the opening quote, not the end), or the rest of the string from the error position is a non-empty proper prefix of true, false or null; otherwise 'brief is not valid JSON: <msg> at char <pos> of <len> received'. Both use one fix text naming the object form and resending unchanged. No other refusal changes."
     }
   ],
-  "notes": "Authored by the outside reviewer under the owner's overnight grant to draft contracts and REDs (2026-12-05); approval is the owner's line. Origin: card t_2b802eca, with the cause from the coordinator's OR-0144 reply. The refused briefs were cut off in the tool argument; calls of 10,091 and 10,564 characters succeeded in the same session, so there is no size limit to add. The second defect in that reply (an ASCII re-serialisation that changed the inline contract's hash) is a coordinator process issue, not code. No bundlebees command takes a brief file for dispatch, so the fix text does not name one. r2 (2026-12-05, outside reviewer), after host review on bundlebees#377 at a24528e5: Python's decoder reports a cut inside a quoted value at the opening quote, so r1's end-of-input rule missed it; the rule now also covers an unterminated string and a partial literal, and the RED adds those two cases. The RED is one tests-only commit, 68be904e on red/brief-arg-truncation-r2, directly on base 44451b34 (tests/test_brief_arg_truncation.py: 8 tests; 6 fail at the RED, and the 2 that pass are AC-004 regression). A prototype (+27/-6 lines in tools.py) passes all 8, and the dispatch, tool and contract suites give 72 passed.",
+  "notes": "Authored by the outside reviewer under the owner's overnight grant to draft contracts and REDs (2026-12-05); approval is the owner's line. Origin: card t_2b802eca, with the cause from the coordinator's OR-0144 reply. The refused briefs were cut off in the tool argument; calls of 10,091 and 10,564 characters succeeded in the same session, so there is no size limit to add. The second defect in that reply (an ASCII re-serialisation that changed the inline contract's hash) is a coordinator process issue, not code. No bundlebees command takes a brief file for dispatch, so the fix text does not name one. r2 replaces the never-merged r1 750eaa25 (frozen only on lease PR bundlebees#377, so it is not listed in supersedes; card t_8192e05b) (2026-12-05, outside reviewer), after host review on bundlebees#377 at a24528e5: Python's decoder reports a cut inside a quoted value at the opening quote, so r1's end-of-input rule missed it; the rule now also covers an unterminated string and a partial literal, and the RED adds those two cases. The RED is one tests-only commit, 68be904e on red/brief-arg-truncation-r2, directly on base 44451b34 (tests/test_brief_arg_truncation.py: 8 tests; 6 fail at the RED, and the 2 that pass are AC-004 regression). A prototype (+27/-6 lines in tools.py) passes all 8, and the dispatch, tool and contract suites give 72 passed.",
   "outcome": {
     "observable_behavior": [
       "a brief string cut off at its end, inside a quoted value or inside a true/false/null literal is refused as brief_invalid with an error naming the decode position, the length received and a likely truncation",
@@ -117,9 +117,7 @@
     ]
   },
   "source_rev": "68be904ef6598d36dc3c43a7151184d81005f7f9",
-  "supersedes": [
-    "750eaa25fde00649b0d37b7eb4fd161b143c0876096861c258ab36918534a87c"
-  ],
+  "supersedes": [],
   "targets": [
     {
       "base": "44451b34cd887aae8455fa388eb23bcf514c142e",
