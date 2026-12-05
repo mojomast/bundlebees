@@ -1,0 +1,45 @@
+{
+  "branch": "feat/dispatch-payload-pin",
+  "contract_id": "dispatch-payload-pin",
+  "contract_sha256": "05eb9ef06c8b3490fef7ba495458920adae93fdf3f6cebb3d9e4efdcee03dfbf",
+  "derived_from": {
+    "approved_at": "2026-12-05T15:00:45Z",
+    "approved_by": "Kyle: approved: dispatch-payload-pin 05eb9ef06c8b3490fef7ba495458920adae93fdf3f6cebb3d9e4efdcee03dfbf (RED 86da8a934a2f37af55fbe509eac7c1c30bee9b93 on red/dispatch-payload-pin).",
+    "contract": ".rizzstack/contracts/05eb9ef06c8b3490fef7ba495458920adae93fdf3f6cebb3d9e4efdcee03dfbf.json"
+  },
+  "id": "dispatch-payload-pin",
+  "lease_version": "rizzstack.lease/1",
+  "review": {
+    "approved_at": "2026-12-05T15:00:45Z",
+    "approved_by": "Kyle: approved: dispatch-payload-pin 05eb9ef06c8b3490fef7ba495458920adae93fdf3f6cebb3d9e4efdcee03dfbf (RED 86da8a934a2f37af55fbe509eac7c1c30bee9b93 on red/dispatch-payload-pin).",
+    "note": "contract_sha256 names the approved frozen contract; scope and source_rev are its verbatim scope",
+    "status": "frozen"
+  },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/tools.py"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      ".github/**",
+      "slop-baseline.json",
+      "bundlebees_plugin/dispatch.py",
+      "bundlebees_plugin/leases.py",
+      "bundlebees_plugin/sandbox.py",
+      "bundlebees_plugin/contracts.py",
+      "bundlebees_plugin/contract_gate.py"
+    ],
+    "read_only": [
+      "pyproject.toml",
+      "tests/test_attach_findings_flag.py",
+      "tests/test_contract_enforcement.py"
+    ],
+    "test_files": [
+      "tests/test_dispatch_payload_pin.py"
+    ]
+  },
+  "slice": "dispatch-payload-pin",
+  "source_rev": "86da8a934a2f37af55fbe509eac7c1c30bee9b93",
+  "verify_sha": "86da8a934a2f37af55fbe509eac7c1c30bee9b93"
+}
