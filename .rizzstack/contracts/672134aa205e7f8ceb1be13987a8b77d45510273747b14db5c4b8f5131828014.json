@@ -1,0 +1,167 @@
+{
+  "acceptance_criteria": [
+    {
+      "id": "AC-001",
+      "regression": false,
+      "statement": "The vendored slop-lint is pinned at workflow 7124c6d7 (vendor-manifest source_repo mojomast/workflow, source_commit 7124c6d7155f07b3cc4e4a86bff30b889cb29efd), and its check command offers --frozen-tests-from.",
+      "tests": [
+        "tests/test_slop_lint_frozen_tests.py::TestVendoredCopy::test_the_vendored_copy_is_pinned_at_the_commit_that_landed_the_exemption",
+        "tests/test_slop_lint_frozen_tests.py::TestVendoredCopy::test_the_vendored_check_command_offers_frozen_tests_from"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-002",
+      "regression": false,
+      "statement": "Through the vendored copy: a test file frozen by a lease committed at the named revision passes the complexity rule; a lease only in the change exempts nothing; other rules still apply to a frozen test; a non-test path named in a lease is not exempt; an unresolvable revision exits 2 with 'cannot resolve'.",
+      "tests": [
+        "tests/test_slop_lint_frozen_tests.py::TestExemptionThroughTheVendoredCopy::test_a_test_frozen_by_a_base_lease_is_exempt_from_complexity",
+        "tests/test_slop_lint_frozen_tests.py::TestExemptionThroughTheVendoredCopy::test_a_lease_only_in_the_change_exempts_nothing",
+        "tests/test_slop_lint_frozen_tests.py::TestExemptionThroughTheVendoredCopy::test_other_rules_still_apply_to_a_frozen_test",
+        "tests/test_slop_lint_frozen_tests.py::TestExemptionThroughTheVendoredCopy::test_a_non_test_path_named_in_a_lease_is_not_exempt",
+        "tests/test_slop_lint_frozen_tests.py::TestExemptionThroughTheVendoredCopy::test_an_unknown_revision_fails_closed"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-003",
+      "regression": false,
+      "statement": "The bundlebees slop-lint workflow checks out full history without persisted credentials, sets TRUSTED_REV to exactly ${{ github.event.pull_request.base.sha || github.event.before }}, passes --frozen-tests-from \"$TRUSTED_REV\" from the lint step with id slop, and its summary reports a lint failure that left no report while still reporting a clean run as no findings.",
+      "tests": [
+        "tests/test_slop_lint_frozen_tests.py::TestWorkflowPassesTheTrustedBase::test_the_checkout_fetches_the_history_the_base_needs",
+        "tests/test_slop_lint_frozen_tests.py::TestWorkflowPassesTheTrustedBase::test_the_trusted_revision_is_the_base_never_the_head",
+        "tests/test_slop_lint_frozen_tests.py::TestWorkflowPassesTheTrustedBase::test_the_lint_step_passes_the_trusted_revision",
+        "tests/test_slop_lint_frozen_tests.py::TestWorkflowPassesTheTrustedBase::test_the_summary_reports_a_lint_failure_that_left_no_report",
+        "tests/test_slop_lint_frozen_tests.py::TestWorkflowPassesTheTrustedBase::test_the_summary_still_reports_a_clean_run"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-004",
+      "regression": true,
+      "statement": "Nothing existing loosens: without the option a complex test still fails; no ${{ }} expression is interpolated into any run script; the existing workflow, vendor and baseline suites pass unchanged.",
+      "tests": [
+        "tests/test_slop_lint_frozen_tests.py::TestUnchangedGuarantees::test_without_the_option_a_complex_test_still_fails",
+        "tests/test_slop_lint_frozen_tests.py::TestUnchangedGuarantees::test_no_expression_is_interpolated_into_a_run_script",
+        "tests/test_slop_lint_workflow.py::SlopLintWorkflowTests",
+        "tests/test_vendor_slop_lint.py::VendorSlopLintTests",
+        "tests/test_slop_baseline.py::BaselineAdoptionTests"
+      ],
+      "verification": "test"
+    }
+  ],
+  "authorization": {
+    "human_gates": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish"
+    ],
+    "not_authorized": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish",
+      "restart",
+      "force-push",
+      "branch deletion",
+      "edit approved tests",
+      "edit slop-baseline.json",
+      "hand-edit vendored files"
+    ]
+  },
+  "contract_version": "acdd/1",
+  "evidence_required": [
+    "red",
+    "green",
+    "review"
+  ],
+  "id": "slop-lint-frozen-tests-port",
+  "interfaces": [
+    {
+      "change": "modify",
+      "kind": "file",
+      "name": "tools/slop-lint (vendored)",
+      "notes": "Refreshed with scripts/vendor_slop_lint.py --refresh --source <workflow checkout at 7124c6d7>. Only README.md and slop_lint/cli.py change upstream since the current pin c8ef4c8e, plus vendor-manifest.json. No hand edits to vendored files."
+    },
+    {
+      "change": "modify",
+      "kind": "file",
+      "name": ".github/workflows/slop-lint.yml",
+      "notes": "The checkout gets fetch-depth: 0. The lint step gets id: slop, env TRUSTED_REV: ${{ github.event.pull_request.base.sha || github.event.before }}, and passes --frozen-tests-from \"$TRUSTED_REV\". The summary step gets env SLOP_OUTCOME: ${{ steps.slop.outcome }} and prints 'No findings above the baseline.' only when the report is empty and the outcome is success; an empty report with any other outcome prints a line containing 'slop-lint failed'. Job name, triggers, permissions, pinned actions, timeout and the blocking ratchet are unchanged."
+    }
+  ],
+  "notes": "Authored by the outside reviewer under the owner's overnight grant to draft contracts and REDs (2026-12-05); the outside reviewer cannot approve its own contract, so approval is the owner's line. It ports the design the owner approved for workflow as slop-lint-frozen-tests d8e24790, which landed as workflow#213. The slice edits a CI workflow file (.github/workflows/slop-lint.yml); approving this contract approves that edit. The RED is one tests-only commit, 5a7755fe on red/slop-lint-frozen-tests-port, directly on base 913b6862 (tests/test_slop_lint_frozen_tests.py, 14 tests: 12 fail, 2 pass at the RED and are AC-004 regression). A prototype (vendor refresh from 7124c6d7 plus the workflow edit) passes all 14 and the existing slop suites (37 passed), vendor --check passes, and slop-lint on the prototype with --frozen-tests-from base exits 0. With the ported tool and base 913b6862's leases, bundlebees#367's head b0a5500b lints clean; #367 still needs main merged in after this lands. The trigger set is unchanged (no merge_group), so TRUSTED_REV omits workflow's merge_group term.",
+  "outcome": {
+    "observable_behavior": [
+      "the vendored slop-lint is byte-identical to tools/slop-lint at workflow 7124c6d7, and vendor_slop_lint.py --check passes",
+      "a test file named in scope.test_files of a lease committed at the trusted base is not failed for complexity",
+      "a lease that exists only in the change under review exempts nothing; other rules still apply to frozen tests; a non-test path is never exempt; an unresolvable revision fails closed",
+      "the workflow fetches full history and passes TRUSTED_REV = the pull request's base sha, or the push's before sha, through an environment variable, never interpolated into a script",
+      "when the lint step fails without writing a report, the job summary says it failed instead of reporting no findings"
+    ],
+    "summary": "workflow#213 (contract d8e24790, squash 7124c6d7) taught slop-lint to exempt a lease-frozen test file from the complexity rule, trusting lease data only as committed at a revision the caller names with --frozen-tests-from. bundlebees vendors slop-lint byte-for-byte from a pinned workflow commit, so it still fails every slice whose frozen RED test is complex, which blocks bundlebees#367 on tests/test_verify_three_way.py. This re-pins the vendored copy to the workflow commit that landed the exemption and makes the bundlebees slop-lint workflow pass the base the change merges into. It also makes the job summary report a lint step that failed without a report, instead of saying there were no findings (host note 3 on workflow#213)."
+  },
+  "risk": {
+    "blast_radius": "the blocking slop-lint required check on every bundlebees pull request and push to main",
+    "reasons": [
+      "the change narrows a required gate: a wrong trusted revision would let a change exempt its own tests",
+      "a workflow expression interpolated into a script would be an injection path",
+      "a vendored copy that drifts from the pinned workflow commit would run unreviewed lint code"
+    ],
+    "tier": "high"
+  },
+  "scope": {
+    "assigned_files": [
+      "tools/slop-lint/README.md",
+      "tools/slop-lint/slop_lint/cli.py",
+      "tools/slop-lint/vendor-manifest.json",
+      ".github/workflows/slop-lint.yml"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      "slop-baseline.json",
+      ".github/CODEOWNERS",
+      ".github/workflows/ci.yml",
+      ".github/workflows/review-rerun.yml",
+      "scripts/vendor_slop_lint.py",
+      "bundlebees_plugin/**"
+    ],
+    "read_only": [
+      "pyproject.toml"
+    ],
+    "test_files": [
+      "tests/test_slop_lint_frozen_tests.py",
+      "tests/test_slop_lint_workflow.py",
+      "tests/test_vendor_slop_lint.py",
+      "tests/test_slop_baseline.py"
+    ]
+  },
+  "source_rev": "5a7755fe3f56302d7fbda80d4783a1446286a127",
+  "supersedes": [],
+  "targets": [
+    {
+      "base": "913b68624d38c5447839ddb4249bd24e683db374",
+      "red": "5a7755fe3f56302d7fbda80d4783a1446286a127",
+      "red_branch": "red/slop-lint-frozen-tests-port",
+      "repo": "mojomast/bundlebees"
+    }
+  ],
+  "tdd": {
+    "applicable": true
+  },
+  "title": "bundlebees runs slop-lint's frozen-test exemption against the trusted base",
+  "verification": {
+    "commands": [
+      "python3 scripts/vendor_slop_lint.py --check",
+      "env -u PYTHONPATH -u VIRTUAL_ENV python3 -m pytest -q -p no:cacheprovider tests/test_slop_lint_frozen_tests.py tests/test_slop_lint_workflow.py tests/test_vendor_slop_lint.py tests/test_slop_baseline.py",
+      "PYTHONPATH=tools/slop-lint python3 -m slop_lint check . --baseline slop-baseline.json --pass-on-unpruned --frozen-tests-from 913b68624d38c5447839ddb4249bd24e683db374",
+      "env -u PYTHONPATH -u VIRTUAL_ENV python3 -m pytest -q -p no:cacheprovider tests"
+    ],
+    "independent": true,
+    "integration": true
+  }
+}
