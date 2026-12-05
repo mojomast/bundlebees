@@ -1,0 +1,143 @@
+{
+  "acceptance_criteria": [
+    {
+      "id": "AC-001",
+      "regression": false,
+      "statement": "tdd.content_digest returns 64 lowercase hex over exactly the defining fields: changing any one defining field changes it; changing at, environment, signature, key ids or underscore-prefixed fields does not; collected_ids order and duplicates do not; a manifest missing a defining field is refused with tests_not_collected.",
+      "tests": [
+        "tests/test_collection_content_digest.py::TestContentDigest::test_the_digest_is_64_lowercase_hex",
+        "tests/test_collection_content_digest.py::TestContentDigest::test_time_environment_signature_and_key_do_not_change_it",
+        "tests/test_collection_content_digest.py::TestContentDigest::test_private_fields_do_not_change_it",
+        "tests/test_collection_content_digest.py::TestContentDigest::test_every_defining_field_changes_it",
+        "tests/test_collection_content_digest.py::TestContentDigest::test_collected_id_order_and_duplicates_do_not_change_it",
+        "tests/test_collection_content_digest.py::TestContentDigest::test_a_manifest_missing_a_defining_field_is_refused"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-002",
+      "regression": false,
+      "statement": "contract freeze records test_collection.content_sha256 equal to content_digest of the stored manifest, and two freezes of the same contract at the same RED with different state directories record the same content_sha256.",
+      "tests": [
+        "tests/test_collection_content_digest.py::TestFreezeRecordsContentDigest::test_freeze_records_a_content_digest_matching_the_stored_manifest",
+        "tests/test_collection_content_digest.py::TestFreezeRecordsContentDigest::test_two_freezes_with_different_state_dirs_share_the_content_digest"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-003",
+      "regression": true,
+      "statement": "Nothing existing moves: the frozen contract hash is unchanged by the new pin field, a stored manifest still loads, and its manifest_sha256 still matches the pin.",
+      "tests": [
+        "tests/test_collection_content_digest.py::TestFreezeRecordsContentDigest::test_the_frozen_contract_hash_is_unchanged_by_the_new_pin_field",
+        "tests/test_collection_content_digest.py::TestOlderPinsStillVerify::test_a_manifest_still_loads_and_its_integrity_digest_matches"
+      ],
+      "verification": "test"
+    }
+  ],
+  "authorization": {
+    "human_gates": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish"
+    ],
+    "not_authorized": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish",
+      "restart",
+      "force-push",
+      "branch deletion",
+      "edit approved tests"
+    ]
+  },
+  "contract_version": "acdd/1",
+  "evidence_required": [
+    "red",
+    "green",
+    "review"
+  ],
+  "id": "collection-content-digest",
+  "interfaces": [
+    {
+      "change": "add",
+      "kind": "function",
+      "name": "bundlebees_plugin.tdd.content_digest",
+      "notes": "Takes a collected-test manifest dict and returns the sha256 hex of the canonical JSON of exactly the fields collection_version, contract_id, contract_sha256, source_rev, test_fingerprints, methods, collected_ids (sorted, de-duplicated) and resolved. Fields outside that set (at, environment, signature, key ids, underscore-prefixed fields) do not affect it. A manifest missing any defining field raises TddError tests_not_collected naming the missing fields."
+    },
+    {
+      "change": "modify",
+      "kind": "cli",
+      "name": "bundlebees contract freeze",
+      "notes": "The frozen contract's test_collection gains content_sha256 = content_digest(manifest). manifest_sha256 and every other existing field keep their current meaning. The contract hash is unchanged, since test_collection sits outside the hashed body."
+    }
+  ],
+  "notes": "Authored by the outside reviewer under the owner's overnight grant to draft contracts and REDs (2026-12-05); the outside reviewer cannot approve its own contract, so approval is the owner's line. Origin: card t_2f68ff62. The RED is one tests-only commit, c3b83518 on red/collection-content-digest, directly on base 913b6862 (tests/test_collection_content_digest.py, 17 tests: 15 fail, 2 pass at the RED and are AC-003 regression). A prototype passes all 17; the full suite at the prototype shows no new failure against base except tests/test_trial_harness.py ProcessControl::test_an_expired_deadline_never_waits_for_the_child, which passed on three re-runs and is timing-flaky, not caused by this change.",
+  "outcome": {
+    "observable_behavior": [
+      "two freezes of the same contract at the same RED record the same test_collection.content_sha256, whatever the time, state directory or signing key",
+      "anyone holding the stored manifest can recompute content_sha256 without the signing key",
+      "manifest_sha256, the signed manifest and the contract hash are exactly as before, so every existing frozen contract keeps verifying",
+      "a manifest missing a defining field is refused as tests_not_collected rather than given a digest"
+    ],
+    "summary": "The frozen test_collection pin manifest_sha256 hashes the signed manifest, which carries the collection time, the environment and the HMAC signature, so two freezes of the same contract at the same RED give different pins and no third party can recompute one without the signing key (card t_2f68ff62). This adds a content digest over only the fields that define the collection, recorded beside the existing pin at freeze, so two honest freezes agree and anyone can recompute it from the stored manifest. Existing manifest_sha256 pins keep verifying unchanged."
+  },
+  "risk": {
+    "blast_radius": "the test_collection pin written by contract freeze, which later verify and review steps compare against",
+    "reasons": [
+      "a digest that included volatile fields would stay nondeterministic and the card would not be fixed",
+      "changing manifest_sha256 or the contract hash would break every existing frozen contract",
+      "a digest that skipped a defining field would let two different collections share an identity"
+    ],
+    "tier": "medium"
+  },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/tdd.py",
+      "bundlebees_plugin/acdd_cli.py"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      ".github/**",
+      "bundlebees_plugin/contract.py",
+      "bundlebees_plugin/sandbox.py",
+      "bundlebees_plugin/leases.py"
+    ],
+    "read_only": [
+      ".github/workflows/ci.yml",
+      "pyproject.toml",
+      "tests/test_collection.py",
+      "tests/test_cli_acdd.py"
+    ],
+    "test_files": [
+      "tests/test_collection_content_digest.py"
+    ]
+  },
+  "source_rev": "c3b8351806a96dfb2ba58126b5678a85a8f6b689",
+  "supersedes": [],
+  "targets": [
+    {
+      "base": "913b68624d38c5447839ddb4249bd24e683db374",
+      "red": "c3b8351806a96dfb2ba58126b5678a85a8f6b689",
+      "red_branch": "red/collection-content-digest",
+      "repo": "mojomast/bundlebees"
+    }
+  ],
+  "tdd": {
+    "applicable": true
+  },
+  "title": "a collected-test manifest has a deterministic content digest, recorded at freeze",
+  "verification": {
+    "commands": [
+      "env -u PYTHONPATH -u VIRTUAL_ENV python3 -m pytest -q -p no:cacheprovider tests/test_collection_content_digest.py tests/test_collection.py tests/test_cli_acdd.py",
+      "env -u PYTHONPATH -u VIRTUAL_ENV python3 -m pytest -q -p no:cacheprovider tests"
+    ],
+    "independent": true,
+    "integration": true
+  }
+}
