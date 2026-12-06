@@ -1,0 +1,43 @@
+{
+  "branch": "feat/brief-limit-truncation",
+  "contract_id": "brief-limit-truncation",
+  "contract_sha256": "3fbb1ee3d621960aa85874275bccfc5e8bd3268ac4c00ac60eb0a65ad58f1ae6",
+  "derived_from": {
+    "approved_at": "2026-12-06T21:10:20Z",
+    "approved_by": "Kyle: approved: brief-limit-truncation 3fbb1ee3d621960aa85874275bccfc5e8bd3268ac4c00ac60eb0a65ad58f1ae6 (RED 11525eb468657b384896d6a0072330676ad6d28e on red/brief-limit-truncation-r1).",
+    "contract": ".rizzstack/contracts/3fbb1ee3d621960aa85874275bccfc5e8bd3268ac4c00ac60eb0a65ad58f1ae6.json"
+  },
+  "id": "brief-limit-truncation",
+  "lease_version": "rizzstack.lease/1",
+  "review": {
+    "approved_at": "2026-12-06T21:10:20Z",
+    "approved_by": "Kyle: approved: brief-limit-truncation 3fbb1ee3d621960aa85874275bccfc5e8bd3268ac4c00ac60eb0a65ad58f1ae6 (RED 11525eb468657b384896d6a0072330676ad6d28e on red/brief-limit-truncation-r1).",
+    "note": "contract_sha256 names the approved frozen contract for brief-limit-truncation; scope and source_rev are its verbatim scope. source_rev 11525eb468657b384896d6a0072330676ad6d28e is the RED on red/brief-limit-truncation-r1, 15 collected ids at it, every AC reference resolved. The lease names feat/brief-limit-truncation so that RED is an ancestor of the slice.",
+    "status": "frozen"
+  },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/tools.py"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      ".github/**",
+      "slop-baseline.json",
+      "bundlebees_plugin/brief.py",
+      "bundlebees_plugin/contracts.py",
+      "bundlebees_plugin/contract_gate.py"
+    ],
+    "read_only": [
+      "pyproject.toml",
+      "tests/test_brief_arg_truncation.py",
+      "tests/test_dispatch_payload_pin.py"
+    ],
+    "test_files": [
+      "tests/test_brief_limit_truncation.py"
+    ]
+  },
+  "slice": "brief-limit-truncation",
+  "source_rev": "11525eb468657b384896d6a0072330676ad6d28e",
+  "verify_sha": "11525eb468657b384896d6a0072330676ad6d28e"
+}
