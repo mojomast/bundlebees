@@ -2167,16 +2167,19 @@ def _merge_entry(path: str, base, ours, theirs, scratch: Path):
         raise _conflict(path, "one side adds or deletes it while the other changes it")
     if "120000" in (base[1], ours[1], theirs[1]):
         raise _conflict(path, "a symbolic link cannot be merged")
-    mode = _merged_mode(path, base[1], ours[1], theirs[1])
+    return _merged_content(path, base[0], ours[0], theirs[0], scratch), _merged_mode(path, base[1], ours[1], theirs[1])
+
+
+def _merged_content(path: str, base: bytes, ours: bytes, theirs: bytes, scratch: Path) -> bytes:
     work = scratch / "merge"
     if not work.exists():
         _private_repo(work)
-    for name, entry in (("ours", ours), ("base", base), ("theirs", theirs)):
-        (work / name).write_bytes(entry[0])
+    for name, data in (("ours", ours), ("base", base), ("theirs", theirs)):
+        (work / name).write_bytes(data)
     merged = _git_raw(["merge-file", "-q", "ours", "base", "theirs"], work)
     if merged.returncode != 0:
         raise _conflict(path, "the changes overlap")
-    return (work / "ours").read_bytes(), mode
+    return (work / "ours").read_bytes()
 
 
 def _three_way_plan(workdir: Path, patch: str, source_rev: str, scratch: Path) -> dict[str, tuple[Any, Any]]:
