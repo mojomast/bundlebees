@@ -770,21 +770,25 @@ def test_regular_file_outbox_is_refused_not_treated_as_empty(tmp_path):
 
 
 def _fds_open_on(target: Path) -> list[str]:
-    """Descriptors of this process that refer to target (Linux /proc only).
+    """Descriptors of this process that refer to exactly this target (Linux /proc only).
 
     Counting every descriptor is not a leak check: an unrelated descriptor from an
     earlier test can be closed by garbage collection meanwhile, so the total can
     drop while this test runs. A leak is a descriptor still open on the FIFO.
+
+    The check is FIFO-specific: a descriptor whose link is a different path is not
+    reported, so a leak of some other file would not be caught here.
     """
     fd_dir = Path("/proc/self/fd")
     wanted = os.path.realpath(target)
     found = []
     for name in os.listdir(fd_dir):
         try:
-            if os.readlink(fd_dir / name) == wanted:
-                found.append(name)
-        except OSError:
+            link = os.readlink(fd_dir / name)
+        except FileNotFoundError:
             continue  # the descriptor closed between listing and reading
+        if link == wanted:
+            found.append(name)
     return found
 
 
