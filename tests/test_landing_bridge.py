@@ -769,17 +769,39 @@ def test_regular_file_outbox_is_refused_not_treated_as_empty(tmp_path):
     assert "launcher outbox is not a directory" in consume_error.value.error
 
 
+def _fds_open_on(target: Path) -> list[str]:
+    """Descriptors of this process that refer to exactly this target (Linux /proc only).
+
+    Counting every descriptor is not a leak check: an unrelated descriptor from an
+    earlier test can be closed by garbage collection meanwhile, so the total can
+    drop while this test runs. A leak is a descriptor still open on the FIFO.
+
+    The check is FIFO-specific: a descriptor whose link is a different path is not
+    reported, so a leak of some other file would not be caught here.
+    """
+    fd_dir = Path("/proc/self/fd")
+    wanted = os.path.realpath(target)
+    found = []
+    for name in os.listdir(fd_dir):
+        try:
+            link = os.readlink(fd_dir / name)
+        except FileNotFoundError:
+            continue  # the descriptor closed between listing and reading
+        if link == wanted:
+            found.append(name)
+    return found
+
+
 def test_fifo_reads_do_not_leak_file_descriptors(tmp_path):
     fifo = tmp_path / "probe-fifo.json"
     _make_fifo(fifo)
-    fd_dir = Path("/proc/self/fd")
-    before = len(os.listdir(fd_dir)) if fd_dir.is_dir() else None
+    on_proc = Path("/proc/self/fd").is_dir()
     with pytest.raises(landing_bridge.BridgeError):
         _read_regular_bounded(fifo)
-    if before is not None:
-        assert len(os.listdir(fd_dir)) == before
+    if on_proc:
+        assert _fds_open_on(fifo) == []
     for _ in range(200):
         with pytest.raises(landing_bridge.BridgeError):
             _read_regular_bounded(fifo)
-    if before is not None:
-        assert len(os.listdir(fd_dir)) == before
+    if on_proc:
+        assert _fds_open_on(fifo) == []
