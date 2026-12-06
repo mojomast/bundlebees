@@ -2084,38 +2084,180 @@ def _reset_patch(workdir: Path) -> None:
     _run_git(["clean", "-fd"], workdir, check=False)
 
 
-def _three_way_apply(workdir: Path, patch: str, source_rev: str, direct_error: str) -> None:
-    """Apply a source_rev patch onto a head that moved since, by three-way merge.
+# A file entry below is (content, git mode), or None when the path is absent.
+_FIX_COLLECT = "Collect a patch against the current feature branch and retry."
 
-    The patch is committed on a scratch worktree at source_rev (where it is known
-    to apply) and cherry-picked without committing onto the head. A conflict is
-    refused and the worktree is reset to the head. The scratch commit is never
-    pushed, and it skips hooks so no repository hook runs on unverified worker
-    content outside the sandbox.
-    """
-    scratch = Path(tempfile.mkdtemp(prefix="bb-3way-"))
-    tree = scratch / "tree"
+
+def _git_raw(args: Iterable[str], cwd: Path, *, input_text: str | None = None) -> subprocess.CompletedProcess:
+    """git with byte output and no hooks configured."""
+    extra = {"GIT_TERMINAL_PROMPT": "0"}
+    command = ["git", "-c", "core.hooksPath=/dev/null", *list(args)]
     try:
-        _run_git(["worktree", "add", "--detach", "--quiet", str(tree), source_rev], workdir)
-        put = _run_git(["apply", "-"], tree, input_text=patch, check=False)
-        if put.returncode != 0:
-            raise CliError("patch_failed", "the worker patch does not apply at source_rev: " + _tail(put.stderr),
-                           "Collect a patch against the current feature branch and retry.")
-        _run_git(["add", "-A"], tree)
-        _run_git(["-c", "user.name=bundlebees", "-c", "user.email=bundlebees@invalid",
-                  "commit", "--quiet", "--no-verify", "-m", "worker patch at source_rev"], tree)
-        sha = _run_git(["rev-parse", "HEAD"], tree).stdout.strip()
-        picked = _run_git(["cherry-pick", "--no-commit", sha], workdir, check=False)
-        if picked.returncode != 0:
-            _run_git(["cherry-pick", "--abort"], workdir, check=False)
-            _reset_patch(workdir)
-            raise CliError("patch_failed",
-                           "the worker patch conflicts with the feature head: " + _tail(picked.stderr or direct_error),
-                           "Collect a patch against the current feature branch and retry.")
+        return subprocess.run(command, cwd=str(cwd), env=child_env(extra), capture_output=True, check=False,
+                              input=input_text.encode() if input_text is not None else None, timeout=600)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise CliError("git_failed", f"could not run git: {exc}",
+                       "Confirm git is installed and the worktree is readable.") from exc
+
+
+def _private_repo(directory: Path) -> Path:
+    """An empty repository of its own, so git run inside it never discovers the verifier's repository."""
+    directory.mkdir()
+    made = _git_raw(["init", "-q", "--template=", "."], directory)
+    if made.returncode != 0:
+        raise CliError("git_failed", "could not prepare the three-way scratch directory",
+                       "Confirm the temporary directory is writable, then verify again.")
+    return directory
+
+
+def _conflict(path: str, why: str) -> CliError:
+    return CliError("patch_failed", f"the worker patch conflicts with the feature head at {path}: {why}", _FIX_COLLECT)
+
+
+def _entry_at_rev(workdir: Path, rev: str, path: str):
+    """The (content, mode) of path at rev, read from the object store without writing to it."""
+    listed = _git_raw(["ls-tree", rev, "--", path], workdir)
+    line = listed.stdout.decode("utf-8", "replace").strip()
+    if listed.returncode != 0 or not line:
+        return None
+    mode, kind, sha = line.split("\t", 1)[0].split()
+    if kind != "blob":
+        raise _conflict(path, "it is not a file at source_rev")
+    return _git_raw(["cat-file", "blob", sha], workdir).stdout, mode
+
+
+def _entry_on_disk(root: Path, path: str):
+    target = root / path
+    if target.is_symlink():
+        return os.readlink(target).encode(), "120000"
+    if not target.exists():
+        return None
+    if not target.is_file():
+        raise _conflict(path, "it is not a regular file")
+    executable = bool(target.stat().st_mode & stat.S_IXUSR)
+    return target.read_bytes(), "100755" if executable else "100644"
+
+
+def _put_entry(root: Path, path: str, entry) -> None:
+    target = root / path
+    if target.is_symlink() or (entry is None and target.exists()):
+        target.unlink()
+    if entry is None:
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(entry[0])
+    os.chmod(target, 0o755 if entry[1] == "100755" else 0o644)
+
+
+def _merged_mode(path: str, base: str, ours: str, theirs: str) -> str:
+    if ours == base or ours == theirs:
+        return theirs
+    if theirs == base:
+        return ours
+    raise _conflict(path, "both sides changed its mode")
+
+
+def _merge_entry(path: str, base, ours, theirs, scratch: Path):
+    """The three-way result for one path; raises patch_failed on any conflict."""
+    if theirs == base:
+        return ours
+    if ours == base or ours == theirs:
+        return theirs
+    if base is None or ours is None or theirs is None:
+        raise _conflict(path, "one side adds or deletes it while the other changes it")
+    if "120000" in (base[1], ours[1], theirs[1]):
+        raise _conflict(path, "a symbolic link cannot be merged")
+    mode = _merged_mode(path, base[1], ours[1], theirs[1])
+    work = scratch / "merge"
+    if not work.exists():
+        _private_repo(work)
+    for name, entry in (("ours", ours), ("base", base), ("theirs", theirs)):
+        (work / name).write_bytes(entry[0])
+    merged = _git_raw(["merge-file", "-q", "ours", "base", "theirs"], work)
+    if merged.returncode != 0:
+        raise _conflict(path, "the changes overlap")
+    return (work / "ours").read_bytes(), mode
+
+
+def _three_way_plan(workdir: Path, patch: str, source_rev: str, scratch: Path) -> dict[str, tuple[Any, Any]]:
+    """Path -> (original, result) for every path the patch changes; nothing in workdir is touched."""
+    paths = _patch_files(patch)
+    theirs_root = _private_repo(scratch / "theirs")
+    bases = {path: _entry_at_rev(workdir, source_rev, path) for path in paths}
+    for path, entry in bases.items():
+        _put_entry(theirs_root, path, entry)
+    put = _git_raw(["apply", "-"], theirs_root, input_text=patch)
+    if put.returncode != 0:
+        raise CliError("patch_failed", "the worker patch does not apply at source_rev: "
+                       + _tail(put.stderr.decode("utf-8", "replace")), _FIX_COLLECT)
+    plan = {}
+    for path in paths:
+        try:
+            contain_path(path, str(workdir))
+        except ValueError as exc:
+            raise CliError("scope_violation", "patch path escapes the worktree: " + path, _FIX_COLLECT) from exc
+        ours = _entry_on_disk(workdir, path)
+        result = _merge_entry(path, bases[path], ours, _entry_on_disk(theirs_root, path), scratch)
+        if result != ours:
+            plan[path] = (ours, result)
+    return plan
+
+
+def _restore(workdir: Path, plan: Mapping[str, tuple[Any, Any]]) -> None:
+    for path, (original, _result) in plan.items():
+        _put_entry(workdir, path, original)
+
+
+def _assert_at_head(workdir: Path, head: str) -> None:
+    """Fail loudly unless HEAD, the index and the worktree are exactly the head again."""
+    now = _run_git(["rev-parse", "HEAD"], workdir, check=False).stdout.strip()
+    status = _run_git(["status", "--porcelain", "--untracked-files=all"], workdir, check=False)
+    if now != head or status.returncode != 0 or status.stdout.strip():
+        raise CliError("rollback_failed", "the feature worktree could not be returned to its head",
+                       "Inspect the verifier worktree by hand before verifying again; nothing was committed.")
+
+
+def _apply_plan(workdir: Path, plan: Mapping[str, tuple[Any, Any]], head: str) -> None:
+    """Write the merged results; any failure restores the originals and proves the head is clean."""
+    try:
+        for path, (_original, result) in plan.items():
+            _put_entry(workdir, path, result)
+        visible = set(_changed_files(workdir))
+        hidden = sorted(path for path in plan if path not in visible)
+        if hidden:
+            raise CliError("patch_failed", "the worker patch writes files the repository ignores: " + ", ".join(hidden),
+                           "Collect a patch that only changes tracked or unignored files.")
+    except (OSError, CliError):
+        _restore(workdir, plan)
+        _assert_at_head(workdir, head)
+        raise
+
+
+def _three_way_apply(workdir: Path, patch: str, source_rev: str) -> None:
+    """Apply a source_rev patch onto a head that moved since, by a per-file three-way merge.
+
+    The patch is applied in a private scratch directory to the files as they are at
+    source_rev (read with ls-tree/cat-file, which write nothing), and each result is
+    merged with the head's file by git merge-file. No worktree, commit, index or
+    object is created in the verifier repository and no hook can run, so unscanned
+    worker content never reaches the shared object store. Nothing in the feature
+    worktree changes unless every file merges cleanly; a conflict leaves it at the
+    head. The scratch directory is removed and a failure to remove it is reported.
+    """
+    head = _run_git(["rev-parse", "HEAD"], workdir).stdout.strip()
+    scratch = Path(tempfile.mkdtemp(prefix="bb-3way-"))
+    plan: dict[str, tuple[Any, Any]] = {}
+    try:
+        plan = _three_way_plan(workdir, patch, source_rev, scratch)
+        _apply_plan(workdir, plan, head)
     finally:
-        _run_git(["worktree", "remove", "--force", str(tree)], workdir, check=False)
-        _run_git(["worktree", "prune"], workdir, check=False)
         shutil.rmtree(scratch, ignore_errors=True)
+        leftover = scratch.exists()
+    if leftover:
+        _restore(workdir, plan)
+        _assert_at_head(workdir, head)
+        raise CliError("scratch_cleanup_failed", "the three-way scratch directory could not be removed",
+                       "Remove the verifier's bb-3way-* temporary directory by hand, then verify again.")
 
 
 def _apply_patch(
@@ -2147,7 +2289,7 @@ def _apply_patch(
                 "the worker patch does not apply cleanly: " + _tail(check.stderr),
                 "Collect a patch against the current feature branch and retry.",
             )
-        _three_way_apply(workdir, patch, source_rev, check.stderr)
+        _three_way_apply(workdir, patch, source_rev)
         mode = "three_way"
     else:
         applied = _run_git(["apply", "-"], workdir, input_text=patch, check=False)

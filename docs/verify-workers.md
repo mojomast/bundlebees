@@ -218,12 +218,22 @@ have moved since, typically because the base was merged into it. So:
 
 * the patch is applied directly when `git apply --check` accepts it
   (`evidence.apply` is `direct`, unchanged from before);
-* otherwise it is applied by **three-way merge**: the patch is committed on a
-  scratch worktree at `source_rev` and cherry-picked onto the head without
-  committing (`evidence.apply` is `three_way`). The scratch commit is never
-  pushed and skips hooks, and the scratch worktree is removed afterwards;
-* a conflict is refused with `patch_failed`, and the worktree is reset to the
-  head (same commit, clean index and status), so nothing is committed or pushed;
+* otherwise it is applied by **three-way merge**, file by file
+  (`evidence.apply` is `three_way`): each file the patch touches is read as it
+  is at `source_rev` (`git ls-tree`/`git cat-file`, which write nothing), the
+  patch is applied to those copies in a private scratch directory, and each
+  result is merged with the head's file by `git merge-file`. No worktree,
+  commit, index entry or object is created in the verifier's repository and no
+  hook runs, so unscanned worker content never reaches its object store before
+  the secret scan;
+* the feature worktree is written only once every file has merged cleanly. A
+  conflict is refused with `patch_failed` and leaves the worktree exactly at the
+  head (same commit, clean index and status, no conflict markers); a patch that
+  would write a file the repository ignores is refused and undone, because the
+  scan and scope checks could not see it; a failure to remove the scratch
+  directory is refused as `scratch_cleanup_failed` and the worktree is restored.
+  Every rollback re-checks that HEAD, index and worktree are the head again, or
+  fails as `rollback_failed`;
 * only the patch's own files are counted, against `HEAD`. Files the base merge
   already committed on the head are neither reported nor counted.
 
