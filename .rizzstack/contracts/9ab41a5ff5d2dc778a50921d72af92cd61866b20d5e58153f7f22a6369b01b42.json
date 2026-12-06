@@ -1,0 +1,161 @@
+{
+  "acceptance_criteria": [
+    {
+      "id": "AC-001",
+      "regression": false,
+      "statement": "Every non-blank proper prefix of a whole JSON object brief that fails to parse is refused as brief_invalid with an error that calls it a likely truncation, because each is a proper prefix of accepted JSON; this includes cuts at the end, inside a quoted value, inside a \\u escape, inside a number, and inside a true/false/null/NaN/Infinity literal; for the cut at the end and inside a quoted value the error also contains the length received. Blank prefixes are excluded: they are refused as an empty string (AC-006).",
+      "tests": [
+        "tests/test_brief_arg_truncation.py::test_a_string_cut_at_the_end_is_named_a_likely_truncation",
+        "tests/test_brief_arg_truncation.py::test_a_string_cut_inside_a_quoted_value_is_named_a_likely_truncation",
+        "tests/test_brief_arg_truncation.py::test_a_string_cut_inside_a_literal_is_named_a_likely_truncation",
+        "tests/test_brief_arg_truncation.py::test_a_string_cut_inside_an_escape_or_a_number_is_named_a_likely_truncation",
+        "tests/test_brief_arg_truncation.py::test_every_proper_prefix_of_a_whole_brief_is_named_a_likely_truncation"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-002",
+      "regression": false,
+      "statement": "A brief string broken before its end is refused as brief_invalid with an error that contains 'char <pos>' and the length received, and does not call it a truncation.",
+      "tests": [
+        "tests/test_brief_arg_truncation.py::test_a_string_broken_in_the_middle_names_the_position_and_length"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-003",
+      "regression": false,
+      "statement": "The fix for an unparseable brief string mentions the object form and resending unchanged, and does not mention arrays; an empty string is refused as brief_invalid naming an empty string.",
+      "tests": [
+        "tests/test_brief_arg_truncation.py::test_the_fix_for_an_unparseable_string_points_to_the_object_form",
+        "tests/test_brief_arg_truncation.py::test_an_empty_string_is_refused_by_name"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-004",
+      "regression": true,
+      "statement": "A whole brief passes the gate as an object or as a JSON string, and a JSON string that is not an object is still refused with 'must be an object'.",
+      "tests": [
+        "tests/test_brief_arg_truncation.py::test_a_whole_brief_string_and_object_still_pass_the_gate",
+        "tests/test_brief_arg_truncation.py::test_a_string_that_is_not_an_object_is_still_refused_as_not_an_object"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-005",
+      "regression": true,
+      "statement": "Input that no suffix could make acceptable to json.loads is never called a truncation; this includes a second exponent marker ('{\"x\":1e2e'), a leading zero, two values without a comma, a trailing comma, a missing colon, extra data after the object, a bad escape, and tokens in a place they cannot stand or followed by whitespace. These cases pass at the base because the base never says truncation; they guard the rule against over-reach.",
+      "tests": [
+        "tests/test_brief_arg_truncation.py::test_malformed_input_is_not_called_a_truncation"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-006",
+      "regression": false,
+      "statement": "A blank brief string is refused as brief_invalid naming an empty string, not as a truncation.",
+      "tests": [
+        "tests/test_brief_arg_truncation.py::test_a_blank_prefix_is_refused_as_empty_not_as_a_truncation"
+      ],
+      "verification": "test"
+    }
+  ],
+  "authorization": {
+    "human_gates": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish"
+    ],
+    "not_authorized": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish",
+      "restart",
+      "force-push",
+      "branch deletion",
+      "edit approved tests"
+    ]
+  },
+  "contract_version": "acdd/1",
+  "evidence_required": [
+    "red",
+    "green",
+    "review"
+  ],
+  "id": "brief-arg-truncation",
+  "interfaces": [
+    {
+      "change": "modify",
+      "kind": "function",
+      "name": "bundlebees_plugin.tools._gate",
+      "notes": "For a string brief: an empty or whitespace-only string is refused as brief_invalid 'brief is an empty string'. A json.JSONDecodeError is refused as brief_invalid with error 'brief JSON ends early at char <pos> of <len> received (<msg>); the argument was likely truncated' exactly when the string is a proper prefix of some text that Python's json.loads accepts (decided by walking the JSON grammar, including the NaN, Infinity and -Infinity literals json.loads allows, and stopping cleanly at the end of the string); otherwise 'brief is not valid JSON: <msg> at char <pos> of <len> received'. So every non-blank proper prefix of a whole brief that fails to parse is named a likely truncation, and no string that no suffix could repair is. Both use one fix text naming the object form and resending unchanged. No other refusal changes."
+    }
+  ],
+  "notes": "Authored by the outside reviewer under the owner's overnight grant to draft contracts and REDs (2026-12-05); approval is the owner's line. Origin: card t_2b802eca, with the cause from the coordinator's OR-0144 reply. The refused briefs were cut off in the tool argument; calls of 10,091 and 10,564 characters succeeded in the same session, so there is no size limit to add. The second defect in that reply (an ASCII re-serialisation that changed the inline contract's hash) is a coordinator process issue, not code. No bundlebees command takes a brief file for dispatch, so the fix text does not name one. r5 (2026-12-05, outside reviewer) replaces the never-merged r1 750eaa25, r2 ea0ba61b, r3 8000f9c1 and r4 52851d33 (each frozen only as a revision of lease PR bundlebees#377, so none is listed in supersedes; card t_8192e05b), after host review on #377 at eee8aea3 found that a preceding digit does not prove number context ('{\"x\":1e2e'). r1 to r4 each patched a heuristic over the decoder's error position; r5 replaces it with an exact test: a JSON-prefix walk over the grammar. Checked by the reviewer: every prefix of three varied documents is accepted, 22 malformed cases are rejected, and 20,000 fuzzed inputs in each direction agree with a brute-force completion oracle (0 misses, 0 false positives). The RED is one tests-only commit, 5d370128 on red/brief-arg-truncation-r5, directly on base ec957e37 (tests/test_brief_arg_truncation.py: 31 collected ids from 12 functions; 13 fail at the RED, and the 18 that pass are the 2 AC-004 and 16 AC-005 regression ids, which pass at the base only because it never says truncation). A prototype passes all 31, the dispatch, tool and contract suites give 95 passed, and slop-lint is clean. r6 (2026-12-06, outside reviewer) replaces the never-merged r5 30a9cd2d (frozen only as a revision of lease PR bundlebees#377, so not listed in supersedes), after host review on #377 at 2fda0519: the first observable behaviour now carries the parse-failure condition that the interface and AC-001 already state, so a complete brief (a proper prefix of itself plus a space) is not read as one to refuse. Wording only: the RED, tests, scope, target and source_rev are unchanged from r5.",
+  "outcome": {
+    "observable_behavior": [
+      "a non-blank brief string that fails to parse and is a proper prefix of accepted JSON (cut off anywhere after its first non-blank character) is refused as brief_invalid with an error naming the decode position, the length received and a likely truncation; a string that fails to parse and that no suffix could repair is never called a truncation; a string that parses is never refused by this rule; a blank string is refused as empty",
+      "a brief string broken before its end is refused as brief_invalid with an error naming the decode position and the length received, and not calling it a truncation",
+      "the fix for an unparseable brief string names the object form and resending unchanged, and no longer mentions arrays",
+      "an empty or whitespace-only brief string is refused as brief_invalid naming an empty string",
+      "a whole brief, as an object or as a JSON string, passes the gate as before; a JSON string that is not an object is still refused as not an object"
+    ],
+    "summary": "Card t_2b802eca. The coordinator's four brief_invalid refusals were a brief passed to bundlebees_dispatch as a JSON string whose last character had been cut off in the tool argument (rizzstack#90, the OR-0144 reply). The tool answered 'brief is not valid JSON' with a fix about 'a JSON-encoded string of an array', which pointed nowhere near the cause. An unparseable brief string now reports the decode position and the length received, calls it a likely truncation exactly when the string is a proper prefix of some text json.loads accepts (so every non-blank cut of a whole brief, and no input that no suffix could repair), and gives a fix that points to the object form and to resending the brief unchanged. An empty string is refused by name. Whole briefs, as objects or strings, pass the gate exactly as before."
+  },
+  "risk": {
+    "blast_radius": "the error text of one refusal in the bundlebees_dispatch tool; nothing that dispatches changes",
+    "reasons": [
+      "a message that echoed the brief's content could leak it; the error carries only a position, a length and the decoder's own message, and _err still scrubs it",
+      "a change that accepted a malformed string would dispatch the wrong brief"
+    ],
+    "tier": "low"
+  },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/tools.py"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      ".github/**",
+      "slop-baseline.json",
+      "bundlebees_plugin/brief.py",
+      "bundlebees_plugin/contracts.py",
+      "bundlebees_plugin/contract_gate.py"
+    ],
+    "read_only": [
+      "pyproject.toml",
+      "tests/test_preflight_require_contract.py"
+    ],
+    "test_files": [
+      "tests/test_brief_arg_truncation.py"
+    ]
+  },
+  "source_rev": "5d370128dc73242f07117de6b6e645dc9ea4460c",
+  "supersedes": [],
+  "targets": [
+    {
+      "base": "ec957e37ecfacd1f472f8428705e67bb9898cdfa",
+      "red": "5d370128dc73242f07117de6b6e645dc9ea4460c",
+      "red_branch": "red/brief-arg-truncation-r5",
+      "repo": "mojomast/bundlebees"
+    }
+  ],
+  "tdd": {
+    "applicable": true
+  },
+  "title": "an unparseable brief string names where it stopped, how long it was, and whether it looks cut off",
+  "verification": {
+    "commands": [
+      "env -u PYTHONPATH -u VIRTUAL_ENV -u WORKFLOW_SRC python3 -m pytest -q -p no:cacheprovider tests/test_brief_arg_truncation.py tests/test_preflight_require_contract.py tests/test_attach_findings_flag.py tests/test_contract_enforcement.py",
+      "env -u PYTHONPATH -u VIRTUAL_ENV -u WORKFLOW_SRC python3 -m pytest -q -p no:cacheprovider tests"
+    ],
+    "independent": true,
+    "integration": true
+  }
+}
