@@ -3,14 +3,14 @@
   "contract_id": "brief-arg-truncation",
   "contract_sha256": "30a9cd2d7e2fe25eb0aa1b7b636431b32b195ea21216e0af99f222ddd07289ca",
   "derived_from": {
-    "approved_at": "2026-12-06T13:39:27Z",
+    "approved_at": "2026-12-06T13:43:03Z",
     "approved_by": "Kyle: approved: brief-arg-truncation 30a9cd2d7e2fe25eb0aa1b7b636431b32b195ea21216e0af99f222ddd07289ca (RED 5d370128dc73242f07117de6b6e645dc9ea4460c on red/brief-arg-truncation-r5).",
     "contract": ".rizzstack/contracts/30a9cd2d7e2fe25eb0aa1b7b636431b32b195ea21216e0af99f222ddd07289ca.json"
   },
   "id": "brief-arg-truncation",
   "lease_version": "rizzstack.lease/1",
   "review": {
-    "approved_at": "2026-12-06T13:39:27Z",
+    "approved_at": "2026-12-06T13:43:03Z",
     "approved_by": "Kyle: approved: brief-arg-truncation 30a9cd2d7e2fe25eb0aa1b7b636431b32b195ea21216e0af99f222ddd07289ca (RED 5d370128dc73242f07117de6b6e645dc9ea4460c on red/brief-arg-truncation-r5).",
     "note": "contract_sha256 names the approved frozen r5 contract; scope and source_rev are its verbatim scope. r5 moves from the r4 frozen at this path: the collection at the RED 5d370128 is 31 ids, 13 failing and 18 passing, all 18 passing are regression cases, and every AC reference resolves at source_rev. Scope, test file and assigned files are unchanged. The lease names feat/brief-arg-truncation-r5 so the new RED is an ancestor of the slice.",
     "status": "frozen"
