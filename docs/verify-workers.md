@@ -238,7 +238,13 @@ have moved since, typically because the base was merged into it. So:
   secret and test checks work from the changed-file list and could not see it.
   Every rollback attempts every path and then re-checks that HEAD, index and
   worktree are the head again, or fails as `rollback_failed` naming what it
-  could not restore;
+  could not restore. A failure to enumerate or read the result after an apply
+  is inside the same rollback boundary;
+* files are replaced by atomic rename, never written in place, so a hard link
+  elsewhere to an old file is not changed; a patched path under a symbolic-link
+  parent is refused before anything is read or written, in scratch and in the
+  worktree; the scratch directory is removed on every exit, interruption
+  included, and when its removal and the restore both fail, both are reported;
 * only the patch's own files are counted, against `HEAD`. Files the base merge
   already committed on the head are neither reported nor counted.
 

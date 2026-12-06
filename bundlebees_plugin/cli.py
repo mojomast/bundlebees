@@ -2136,7 +2136,22 @@ def _unreadable_rev(path: str) -> CliError:
                     "Fetch source_rev into the verifier repository, then verify again; nothing was applied.")
 
 
+def _refuse_link_ancestors(root: Path, path: str) -> None:
+    """Refuse a path any of whose parent directories under root is a symbolic link.
+
+    A write or read through such a parent could reach outside root (the scratch directory
+    or the feature worktree), so it is refused before anything is read or written.
+    """
+    current = root
+    for part in Path(path).parts[:-1]:
+        current = current / part
+        if current.is_symlink():
+            raise CliError("patch_failed", f"a parent directory of {path} is a symbolic link",
+                           "Collect a patch whose files are not under a symbolic link; nothing was applied.")
+
+
 def _entry_on_disk(root: Path, path: str):
+    _refuse_link_ancestors(root, path)
     target = root / path
     if target.is_symlink():
         return os.readlink(target).encode(), "120000"
@@ -2149,17 +2164,30 @@ def _entry_on_disk(root: Path, path: str):
 
 
 def _put_entry(root: Path, path: str, entry) -> None:
+    """Make path under root hold entry, replacing its name atomically and never writing into
+    an existing file, so a hard link elsewhere to the old file is left untouched."""
+    _refuse_link_ancestors(root, path)
     target = root / path
-    if target.is_symlink() or (entry is None and target.exists()):
-        target.unlink()
     if entry is None:
+        if target.is_symlink() or target.exists():
+            target.unlink()
         return
     target.parent.mkdir(parents=True, exist_ok=True)
-    if entry[1] == "120000":
-        os.symlink(os.fsdecode(entry[0]), target)
-        return
-    target.write_bytes(entry[0])
-    os.chmod(target, 0o755 if entry[1] == "100755" else 0o644)
+    handle, staged = tempfile.mkstemp(dir=target.parent, prefix=".bb-3way-")
+    try:
+        if entry[1] == "120000":
+            os.close(handle)
+            os.unlink(staged)
+            os.symlink(os.fsdecode(entry[0]), staged)
+        else:
+            with os.fdopen(handle, "wb") as out:
+                out.write(entry[0])
+            os.chmod(staged, 0o755 if entry[1] == "100755" else 0o644)
+        os.replace(staged, target)
+    except BaseException:
+        if os.path.lexists(staged):
+            os.unlink(staged)
+        raise
 
 
 def _merged_mode(path: str, base: str, ours: str, theirs: str) -> str:
@@ -2202,6 +2230,9 @@ def _three_way_plan(workdir: Path, patch: str, source_rev: str, scratch: Path) -
     paths = _patch_files(patch)
     theirs_root = _private_repo(scratch / "theirs")
     bases = {path: _entry_at_rev(workdir, source_rev, path) for path in paths}
+    linked = sorted(path for path, entry in bases.items() if entry is not None and entry[1] == "120000")
+    if linked:  # refused before anything is materialized, so no link exists in scratch to write through
+        raise _conflict(linked[0], "a symbolic link is not applied by three-way merge")
     for path, entry in bases.items():
         _put_entry(theirs_root, path, entry)
     put = _git_raw(["apply", "-"], theirs_root, input_text=patch)
@@ -2270,17 +2301,18 @@ def _three_way_apply(workdir: Path, patch: str, source_rev: str) -> None:
     scratch = Path(tempfile.mkdtemp(prefix="bb-3way-"))
     plan: dict[str, tuple[Any, Any]] = {}
     failure: Exception | None = None
+    leftover = True
     try:
-        plan = _three_way_plan(workdir, patch, source_rev, scratch)
-        _apply_plan(workdir, plan, head)
+        try:
+            plan = _three_way_plan(workdir, patch, source_rev, scratch)
+            _apply_plan(workdir, plan, head)
+        finally:  # runs on every exit, interruption included
+            shutil.rmtree(scratch, ignore_errors=True)
+            leftover = scratch.exists()
     except (CliError, OSError) as exc:
         failure = exc
-    shutil.rmtree(scratch, ignore_errors=True)
-    if scratch.exists():
-        _restore(workdir, {path: original for path, (original, _r) in plan.items()}, head)
-        also = f" (the apply had also failed: {getattr(failure, 'code', type(failure).__name__)})" if failure else ""
-        raise CliError("scratch_cleanup_failed", "the three-way scratch directory could not be removed" + also,
-                       "Remove the verifier's bb-3way-* temporary directory by hand, then verify again.") from failure
+    if leftover:
+        _report_leftover(workdir, {path: original for path, (original, _r) in plan.items()}, head, failure)
     if isinstance(failure, CliError):
         raise failure
     if failure is not None:
@@ -2288,19 +2320,41 @@ def _three_way_apply(workdir: Path, patch: str, source_rev: str) -> None:
                        _FIX_COLLECT) from failure
 
 
-def _refuse_hidden_writes(workdir: Path, originals: Mapping[str, Any], changed: Iterable[str], head: str) -> None:
-    """Refuse, and undo, a patch whose effect on a path git does not report (an ignored file).
+def _report_leftover(workdir: Path, originals: Mapping[str, Any], head: str, failure: Exception | None) -> None:
+    """Scratch removal failed: restore the head, then report every diagnosis, not only the first."""
+    notes = []
+    if failure is not None:
+        notes.append(f"the apply had also failed: {getattr(failure, 'code', type(failure).__name__)}")
+    try:
+        _restore(workdir, originals, head)
+    except CliError as exc:
+        notes.append(f"restoring the head also failed: {exc.code}: {exc.error}")
+    suffix = f" ({'; '.join(notes)})" if notes else ""
+    raise CliError("scratch_cleanup_failed", "the three-way scratch directory could not be removed" + suffix,
+                   "Remove the verifier's bb-3way-* temporary directory by hand, then verify again.") from failure
 
-    Scope, secret and test checks all work from the changed-file list, so a write that list
-    cannot see is refused on either apply path and every patched path is put back as it was.
+
+def _checked_changes(workdir: Path, originals: Mapping[str, Any], head: str) -> list[str]:
+    """The changed files after an apply, inside the rollback boundary.
+
+    A write git does not report (an ignored file) is refused, because the scope, secret
+    and test checks work from this list; so is any failure to enumerate or read the
+    result. Either way every patched path is put back as it was before raising.
     """
-    visible = set(changed)
-    hidden = sorted(path for path, original in originals.items()
-                    if path not in visible and _entry_on_disk(workdir, path) != original)
+    try:
+        changed = _changed_files(workdir)
+        visible = set(changed)
+        hidden = sorted(path for path, original in originals.items()
+                        if path not in visible and _entry_on_disk(workdir, path) != original)
+    except (CliError, OSError) as exc:
+        _restore(workdir, originals, head)
+        raise CliError("patch_failed", "the applied patch could not be checked, so it was reverted",
+                       _FIX_COLLECT) from exc
     if hidden:
         _restore(workdir, originals, head)
         raise CliError("patch_failed", "the worker patch writes files the repository ignores: " + ", ".join(hidden),
                        "Collect a patch that only changes tracked or unignored files; the patch was reverted.")
+    return changed
 
 
 def _apply_patch(
@@ -2345,8 +2399,7 @@ def _apply_patch(
                 "the worker patch could not be applied: " + _tail(applied.stderr),
                 "Collect a patch against the current feature branch and retry.",
             )
-    changed = _changed_files(workdir)
-    _refuse_hidden_writes(workdir, originals, changed, head)
+    changed = _checked_changes(workdir, originals, head)
     if not changed:
         _reset_patch(workdir)
         raise CliError(
