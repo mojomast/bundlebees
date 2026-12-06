@@ -1,0 +1,44 @@
+{
+  "branch": "feat/workflow-ref-pinned",
+  "contract_id": "workflow-ref-pinned",
+  "contract_sha256": "68bd105ca40f1b68ba38785a5c592d04bf80732d9b77f7f4847812125786ecd8",
+  "derived_from": {
+    "approved_at": "2026-12-06T23:55:44Z",
+    "approved_by": "Kyle: approved: workflow-ref-pinned 68bd105ca40f1b68ba38785a5c592d04bf80732d9b77f7f4847812125786ecd8 (RED 869eebf4484c12fb0e2b2341be2f8952957f271f on red/workflow-ref-pinned-r1).",
+    "contract": ".rizzstack/contracts/68bd105ca40f1b68ba38785a5c592d04bf80732d9b77f7f4847812125786ecd8.json"
+  },
+  "id": "workflow-ref-pinned",
+  "lease_version": "rizzstack.lease/1",
+  "review": {
+    "approved_at": "2026-12-06T23:55:44Z",
+    "approved_by": "Kyle: approved: workflow-ref-pinned 68bd105ca40f1b68ba38785a5c592d04bf80732d9b77f7f4847812125786ecd8 (RED 869eebf4484c12fb0e2b2341be2f8952957f271f on red/workflow-ref-pinned-r1).",
+    "note": "contract_sha256 names the approved frozen contract; scope and source_rev are its verbatim scope",
+    "status": "frozen"
+  },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/contracts.py"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      ".github/**",
+      "slop-baseline.json",
+      "bundlebees_plugin/tools.py",
+      "bundlebees_plugin/contract_gate.py",
+      "bundlebees_plugin/brief.py"
+    ],
+    "read_only": [
+      "pyproject.toml",
+      "bundlebees_plugin/packets.py",
+      "tests/test_contract_enforcement.py",
+      "tests/test_gate_report_only.py"
+    ],
+    "test_files": [
+      "tests/test_workflow_ref_pinned.py"
+    ]
+  },
+  "slice": "workflow-ref-pinned",
+  "source_rev": "869eebf4484c12fb0e2b2341be2f8952957f271f",
+  "verify_sha": "869eebf4484c12fb0e2b2341be2f8952957f271f"
+}

@@ -1,0 +1,158 @@
+{
+  "acceptance_criteria": [
+    {
+      "id": "AC-001",
+      "regression": false,
+      "statement": "Without a packet, with WORKFLOW_SRC set to a pinned checkout (and also with REQUIRE_WORKFLOW=1 in addition), check_provenance returns workflow_ref equal to the checkout's 40-hex HEAD.",
+      "tests": [
+        "tests/test_workflow_ref_pinned.py::test_without_a_packet_the_configured_pin_is_recorded"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-002",
+      "regression": false,
+      "statement": "Without a packet, a configured pin that is not a git checkout, a configured path without the protocol file, and REQUIRE_WORKFLOW=1 with nothing configured are each refused as provenance_unavailable.",
+      "tests": [
+        "tests/test_workflow_ref_pinned.py::test_a_configured_pin_that_cannot_be_resolved_is_refused",
+        "tests/test_workflow_ref_pinned.py::test_a_configured_path_without_the_protocol_is_refused",
+        "tests/test_workflow_ref_pinned.py::test_a_required_pin_that_is_not_configured_is_refused"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-003",
+      "regression": false,
+      "statement": "Without a packet and with neither WORKFLOW_SRC nor REQUIRE_WORKFLOW=1, check_provenance returns workflow_ref None (not \"\") and the contract version.",
+      "tests": [
+        "tests/test_workflow_ref_pinned.py::test_with_no_pin_configured_or_required_the_ref_is_none_not_empty"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-004",
+      "regression": true,
+      "statement": "With a packet the behaviour is unchanged: a packet pinned to the checkout records its HEAD, one pinned elsewhere is refused provenance_mismatch, and an unknown contract_version is refused contract_invalid before any pin is read.",
+      "tests": [
+        "tests/test_workflow_ref_pinned.py::test_a_packet_pinned_to_the_checkout_still_records_its_head",
+        "tests/test_workflow_ref_pinned.py::test_a_packet_pinned_elsewhere_is_still_refused",
+        "tests/test_workflow_ref_pinned.py::test_an_unknown_contract_version_is_still_refused_first"
+      ],
+      "verification": "test"
+    }
+  ],
+  "authorization": {
+    "human_gates": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish"
+    ],
+    "not_authorized": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish",
+      "restart",
+      "force-push",
+      "branch deletion",
+      "edit approved tests"
+    ]
+  },
+  "contract_version": "acdd/1",
+  "evidence_required": [
+    "red",
+    "green",
+    "review"
+  ],
+  "id": "workflow-ref-pinned",
+  "interfaces": [
+    {
+      "change": "modify",
+      "kind": "function",
+      "name": "bundlebees_plugin.contracts.check_provenance",
+      "notes": "Packet-less branch only: when WORKFLOW_SRC is non-empty or REQUIRE_WORKFLOW == '1', workflow_ref = pinned_workflow_ref() (which already refuses provenance_unavailable when it cannot resolve); otherwise workflow_ref = None. The packet branch is unchanged. Consumers already read the field as str(value or '')."
+    }
+  ],
+  "notes": [
+    "9 collected ids at the RED from 8 test functions; one is parametrized two ways (configured, configured-and-required). Every id is cited exactly once.",
+    "Split at the RED: the 6 ids in AC-001..AC-003 fail; the 3 in AC-004 pass and are a regression AC.",
+    "Measured before drafting: requiring the pin unconditionally broke 3 existing tests that run with no pin configured (test_contract_enforcement x2, test_gate_report_only x1); this contract's 'None when nothing is configured' rule keeps them passing. A prototype passes all 9 plus tests/test_contract_enforcement.py and tests/test_gate_report_only.py.",
+    "Authored by the outside reviewer from the coordinator's ranking (OR-0176 reply, card 5) at the owner's request in chat (2026-12-06); approval is the owner's own line."
+  ],
+  "outcome": {
+    "observable_behavior": [
+      "without a packet, when WORKFLOW_SRC is set or REQUIRE_WORKFLOW=1, the provenance block's workflow_ref is the pinned checkout's exact 40-hex HEAD",
+      "without a packet, a configured or required pin that cannot be resolved (no checkout, no protocol file, or no git HEAD) is refused as provenance_unavailable, as the packet path already is",
+      "without a packet and with no pin configured or required, workflow_ref is None, an explicit absence, never an empty string",
+      "with a packet, provenance is unchanged: a packet pinned to the checkout records its HEAD, one pinned elsewhere is refused provenance_mismatch, and an unknown contract_version is refused first"
+    ],
+    "summary": "Card t_90ada857. contracts.check_provenance resolves the pinned workflow commit only when a feature packet accompanies the brief, so every packet-less contract dispatch recorded workflow_ref \"\" (17 such records on the Hermes host, three of them lease-PR dispatches). A record with an empty pin cannot prove which workflow revision validated its contract."
+  },
+  "risk": {
+    "blast_radius": "the workflow_ref recorded by packet-less contract dispatches, and a provenance_unavailable refusal where a configured pin cannot be resolved; the report-only gate turns that refusal into a finding, not a block",
+    "reasons": [
+      "source path outside docs/ and tests/ (path floor medium)",
+      "a configured but broken pin now fails closed on the packet-less path, as it already does with a packet"
+    ],
+    "tier": "medium"
+  },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/contracts.py"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      ".github/**",
+      "slop-baseline.json",
+      "bundlebees_plugin/tools.py",
+      "bundlebees_plugin/contract_gate.py",
+      "bundlebees_plugin/brief.py"
+    ],
+    "read_only": [
+      "pyproject.toml",
+      "bundlebees_plugin/packets.py",
+      "tests/test_contract_enforcement.py",
+      "tests/test_gate_report_only.py"
+    ],
+    "test_files": [
+      "tests/test_workflow_ref_pinned.py"
+    ]
+  },
+  "source_rev": "869eebf4484c12fb0e2b2341be2f8952957f271f",
+  "supersedes": [],
+  "targets": [
+    {
+      "base": "ea3cba79f15b8da79e09231e49c91564468d3ab7",
+      "red": "869eebf4484c12fb0e2b2341be2f8952957f271f",
+      "red_branch": "red/workflow-ref-pinned-r1",
+      "repo": "mojomast/bundlebees"
+    }
+  ],
+  "tdd": {
+    "applicable": true
+  },
+  "title": "a packet-less contract dispatch records its configured workflow pin, or an explicit None, never an empty string",
+  "verification": {
+    "commands": [
+      "env -u PYTHONPATH -u VIRTUAL_ENV python3 -m pytest -q -p no:cacheprovider tests/test_workflow_ref_pinned.py tests/test_contract_enforcement.py tests/test_gate_report_only.py"
+    ],
+    "independent": true,
+    "integration": true
+  },
+  "review": {
+    "status": "approved",
+    "approved_by": "Kyle: approved: workflow-ref-pinned 68bd105ca40f1b68ba38785a5c592d04bf80732d9b77f7f4847812125786ecd8 (RED 869eebf4484c12fb0e2b2341be2f8952957f271f on red/workflow-ref-pinned-r1).",
+    "approved_at": "2026-12-06T23:55:44Z",
+    "contract_sha256": "68bd105ca40f1b68ba38785a5c592d04bf80732d9b77f7f4847812125786ecd8",
+    "test_collection": {
+      "manifest_sha256": "55241f0211d96bceab4e89c0a4c8469a0558b55b3bd6820fe920b04ee2e4cd37",
+      "content_sha256": "0858e6f0c75b3e5ffc5c70f974953fb08edb2fd1da1676b6b54b9871a8c6a35f",
+      "source_rev": "869eebf4484c12fb0e2b2341be2f8952957f271f",
+      "collected": 9
+    }
+  }
+}
