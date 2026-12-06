@@ -1,0 +1,154 @@
+{
+  "acceptance_criteria": [
+    {
+      "id": "AC-001",
+      "regression": false,
+      "statement": "With the integer-digit limit at 4300, a brief string that raises ValueError because of that limit and is a proper prefix of text json.loads accepts under the same limit (the over-limit number runs to the end of the string: plain, negative, after a decimal point, after an exponent marker or sign, inside an array or a nested object, and every cut of a whole brief between the limit and the end of a 5000-digit 9...9.0) is refused as brief_invalid; the error names a likely truncation and the length received, does not say 'limit' and has no 'char <pos>'; the fix mentions the object form.",
+      "tests": [
+        "tests/test_brief_limit_truncation.py::test_a_cut_inside_an_over_limit_number_at_the_end_is_a_truncation",
+        "tests/test_brief_limit_truncation.py::test_the_whole_brief_with_a_long_float_parses_and_its_cuts_before_the_point_are_truncations"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-002",
+      "regression": true,
+      "statement": "An over-limit integer already ended by a delimiter (a complete brief, one followed by a comma, an earlier one in an array before a short number, and two long numbers) is refused as a decoder limit naming the length received, without 'truncat' and without 'char <pos>'.",
+      "tests": [
+        "tests/test_brief_limit_truncation.py::test_an_over_limit_integer_already_ended_by_a_delimiter_is_a_decoder_limit"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-003",
+      "regression": true,
+      "statement": "A nesting-depth overflow (100000 open brackets, bare or inside a brief) is refused as a decoder limit, never a truncation.",
+      "tests": [
+        "tests/test_brief_limit_truncation.py::test_a_nesting_depth_overflow_is_a_decoder_limit"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-004",
+      "regression": true,
+      "statement": "With the integer-digit limit switched off (0), a brief cut after a long float is a JSONDecodeError truncation that still names its decode position and the length received.",
+      "tests": [
+        "tests/test_brief_limit_truncation.py::test_with_the_digit_limit_off_a_cut_long_number_keeps_its_decode_position"
+      ],
+      "verification": "test"
+    }
+  ],
+  "authorization": {
+    "human_gates": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish"
+    ],
+    "not_authorized": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish",
+      "restart",
+      "force-push",
+      "branch deletion",
+      "edit approved tests"
+    ]
+  },
+  "contract_version": "acdd/1",
+  "evidence_required": [
+    "red",
+    "green",
+    "review"
+  ],
+  "id": "brief-limit-truncation",
+  "interfaces": [
+    {
+      "change": "modify",
+      "kind": "function",
+      "name": "bundlebees_plugin.tools._gate",
+      "notes": "In the RecursionError/ValueError branch for a string brief: a ValueError is called a likely truncation only when a completion of the string is proven to parse (the string is a grammatical proper prefix and appending one of a few number endings plus the closing brackets is accepted by json.loads); otherwise the existing decoder-limit refusal stands. Error text for the truncation case: names a likely truncation and the received length, no position, no 'limit'. The JSONDecodeError path and every other refusal are unchanged."
+    }
+  ],
+  "notes": [
+    "15 collected ids at the RED from 5 test functions: three are parametrized (7, 4 and 2 cases) and two are not; 7 + 1 + 4 + 2 + 1 = 15. Every collected id is cited exactly once.",
+    "Split at the RED: the 8 AC-001 ids fail (the gate calls each a decoder limit); the 7 ids in AC-002..AC-004 pass and are regression ACs. The RED commit message says 'eight regression ids'; the correct count is seven.",
+    "The tests pin the integer-digit limit to 4300 in a fixture, so the outcome does not depend on the environment.",
+    "A prototype passes all 15, the 31 frozen brief-arg-truncation tests and the 8 payload-pin tests.",
+    "Authored by the outside reviewer at the owner's request in chat (2026-12-06); approval is the owner's own line."
+  ],
+  "outcome": {
+    "observable_behavior": [
+      "a brief string whose decoding raises ValueError for the integer-digit limit, and to which some completion makes text json.loads accepts under the same limits, is refused as brief_invalid with an error that names a likely truncation and the length received and gives no decode position; its fix points to the object form and an unchanged resend",
+      "an over-limit integer already followed by a delimiter (so no completion can be accepted), and any nesting-depth overflow, stay a decoder-limit refusal that names the length received, gives no decode position and does not mention truncation",
+      "with the integer-digit limit switched off, a cut long number is an ordinary JSONDecodeError truncation that keeps its decode position, as before"
+    ],
+    "summary": "Follow-up to the host review on bundlebees#379 (accepted out of scope there by the owner's own merge line). With Python's integer-digit limit in force, json.loads raises ValueError on an integer longer than the limit, so a brief holding a long number such as 9...9.0 that is cut before its decimal point was refused as a decoder limit although resending it whole would parse."
+  },
+  "risk": {
+    "blast_radius": "the error text of one refusal in the bundlebees_dispatch tool; nothing that dispatches changes",
+    "reasons": [
+      "the extra json.loads on a completion is linear in the brief's length and runs only on a refusal path",
+      "the error carries only the length received, never the brief's content"
+    ],
+    "tier": "low"
+  },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/tools.py"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      ".github/**",
+      "slop-baseline.json",
+      "bundlebees_plugin/brief.py",
+      "bundlebees_plugin/contracts.py",
+      "bundlebees_plugin/contract_gate.py"
+    ],
+    "read_only": [
+      "pyproject.toml",
+      "tests/test_brief_arg_truncation.py",
+      "tests/test_dispatch_payload_pin.py"
+    ],
+    "test_files": [
+      "tests/test_brief_limit_truncation.py"
+    ]
+  },
+  "source_rev": "11525eb468657b384896d6a0072330676ad6d28e",
+  "supersedes": [],
+  "targets": [
+    {
+      "base": "22ad591616cc228d8a6f638c78a30612a0c4b5d5",
+      "red": "11525eb468657b384896d6a0072330676ad6d28e",
+      "red_branch": "red/brief-limit-truncation-r1",
+      "repo": "mojomast/bundlebees"
+    }
+  ],
+  "tdd": {
+    "applicable": true
+  },
+  "title": "a brief string cut inside an over-limit number at its end is named a likely truncation, not a decoder limit",
+  "verification": {
+    "commands": [
+      "env -u PYTHONPATH -u VIRTUAL_ENV -u WORKFLOW_SRC python3 -m pytest -q -p no:cacheprovider tests/test_brief_limit_truncation.py tests/test_brief_arg_truncation.py tests/test_dispatch_payload_pin.py"
+    ],
+    "independent": true,
+    "integration": true
+  },
+  "review": {
+    "status": "approved",
+    "approved_by": "Kyle: approved: brief-limit-truncation 3fbb1ee3d621960aa85874275bccfc5e8bd3268ac4c00ac60eb0a65ad58f1ae6 (RED 11525eb468657b384896d6a0072330676ad6d28e on red/brief-limit-truncation-r1).",
+    "approved_at": "2026-12-06T21:10:20Z",
+    "contract_sha256": "3fbb1ee3d621960aa85874275bccfc5e8bd3268ac4c00ac60eb0a65ad58f1ae6",
+    "test_collection": {
+      "manifest_sha256": "d27620d1080a981c126d9a2e2084234f29a3dc4ed3c2c7c54b05649d13786c85",
+      "content_sha256": "b68eac33410c6fe5278129f7ca6eccbd1ce4aa39b630d1fe650a0ae7102c7e69",
+      "source_rev": "11525eb468657b384896d6a0072330676ad6d28e",
+      "collected": 15
+    }
+  }
+}
