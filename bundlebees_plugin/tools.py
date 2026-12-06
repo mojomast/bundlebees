@@ -693,6 +693,11 @@ _FIX_BRIEF_TEXT = (
 )
 
 
+_FIX_BRIEF_LIMIT = (
+    "Send a brief with shallower nesting and shorter integers as a JSON object; nothing was dispatched."
+)
+
+
 def _brief_decode_error(raw: str, exc: json.JSONDecodeError) -> str:
     """Where a brief string stopped parsing, and whether it looks cut off."""
     received = len(raw)
@@ -747,18 +752,21 @@ def _escape_end(text: str, j: int) -> int | None:
 
 
 def _scalar_end(text: str, i: int) -> int | None:
-    """Index after the scalar (number or literal) at text[i]; _EOF if cut by the end; None if malformed."""
-    rest = text[i:]
+    """Index after the scalar (number or literal) at text[i]; _EOF if cut by the end; None if malformed.
+
+    Works on text at offset i without copying the rest of it, so a long input costs linear time.
+    """
+    n = len(text)
     for word in _LITERALS:
-        if rest.startswith(word):
+        if text.startswith(word, i):
             return i + len(word)
-        if word.startswith(rest):
+        if n - i < len(word) and word.startswith(text[i:]):  # the slice is shorter than the literal
             return _EOF
-    whole = _NUMBER.match(rest)
-    head = _NUMBER_PREFIX.match(rest)
-    if head and head.end() == len(rest) and head.end() > 0:
+    whole = _NUMBER.match(text, i)
+    head = _NUMBER_PREFIX.match(text, i)
+    if head and head.end() == n and head.end() > i:
         return _EOF
-    return i + whole.end() if whole else None
+    return whole.end() if whole else None
 
 
 def _value_end(text: str, i: int) -> int | None:
@@ -854,6 +862,14 @@ def _gate(
             parsed = json.loads(raw)
         except json.JSONDecodeError as exc:
             return _err("brief_invalid", _brief_decode_error(raw, exc), _FIX_BRIEF_TEXT)
+        except (RecursionError, ValueError):
+            # A decoder limit (nesting depth or integer length), not a syntax error: no
+            # position is known and nothing suggests the string was cut off.
+            return _err(
+                "brief_invalid",
+                f"brief JSON exceeds a decoder limit (nesting depth or integer length); {len(raw)} chars received",
+                _FIX_BRIEF_LIMIT,
+            )
     else:
         parsed = raw
     if not isinstance(parsed, Mapping):
