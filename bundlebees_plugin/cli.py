@@ -2117,13 +2117,23 @@ def _conflict(path: str, why: str) -> CliError:
 def _entry_at_rev(workdir: Path, rev: str, path: str):
     """The (content, mode) of path at rev, read from the object store without writing to it."""
     listed = _git_raw(["ls-tree", rev, "--", path], workdir)
+    if listed.returncode != 0:
+        raise _unreadable_rev(path)
     line = listed.stdout.decode("utf-8", "replace").strip()
-    if listed.returncode != 0 or not line:
-        return None
+    if not line:
+        return None  # a successful lookup with no match: the path is absent at rev
     mode, kind, sha = line.split("\t", 1)[0].split()
     if kind != "blob":
         raise _conflict(path, "it is not a file at source_rev")
-    return _git_raw(["cat-file", "blob", sha], workdir).stdout, mode
+    blob = _git_raw(["cat-file", "blob", sha], workdir)
+    if blob.returncode != 0:
+        raise _unreadable_rev(path)
+    return blob.stdout, mode
+
+
+def _unreadable_rev(path: str) -> CliError:
+    return CliError("git_failed", f"could not read {path} at source_rev from the verifier repository",
+                    "Fetch source_rev into the verifier repository, then verify again; nothing was applied.")
 
 
 def _entry_on_disk(root: Path, path: str):
@@ -2145,6 +2155,9 @@ def _put_entry(root: Path, path: str, entry) -> None:
     if entry is None:
         return
     target.parent.mkdir(parents=True, exist_ok=True)
+    if entry[1] == "120000":
+        os.symlink(os.fsdecode(entry[0]), target)
+        return
     target.write_bytes(entry[0])
     os.chmod(target, 0o755 if entry[1] == "100755" else 0o644)
 
@@ -2159,6 +2172,8 @@ def _merged_mode(path: str, base: str, ours: str, theirs: str) -> str:
 
 def _merge_entry(path: str, base, ours, theirs, scratch: Path):
     """The three-way result for one path; raises patch_failed on any conflict."""
+    if any(entry is not None and entry[1] == "120000" for entry in (base, ours, theirs)):
+        raise _conflict(path, "a symbolic link is not applied by three-way merge")
     if theirs == base:
         return ours
     if ours == base or ours == theirs:
@@ -2206,9 +2221,18 @@ def _three_way_plan(workdir: Path, patch: str, source_rev: str, scratch: Path) -
     return plan
 
 
-def _restore(workdir: Path, plan: Mapping[str, tuple[Any, Any]]) -> None:
-    for path, (original, _result) in plan.items():
-        _put_entry(workdir, path, original)
+def _restore(workdir: Path, originals: Mapping[str, Any], head: str) -> None:
+    """Put every original back (all are attempted), then prove HEAD, index and worktree are the head."""
+    failed = []
+    for path, original in originals.items():
+        try:
+            _put_entry(workdir, path, original)
+        except OSError:
+            failed.append(path)
+    if failed:
+        raise CliError("rollback_failed", "could not restore " + ", ".join(sorted(failed)) + " after a refused apply",
+                       "Inspect the verifier worktree by hand before verifying again; nothing was committed.")
+    _assert_at_head(workdir, head)
 
 
 def _assert_at_head(workdir: Path, head: str) -> None:
@@ -2221,19 +2245,14 @@ def _assert_at_head(workdir: Path, head: str) -> None:
 
 
 def _apply_plan(workdir: Path, plan: Mapping[str, tuple[Any, Any]], head: str) -> None:
-    """Write the merged results; any failure restores the originals and proves the head is clean."""
+    """Write the merged results; a write failure restores the originals and proves the head is clean."""
     try:
         for path, (_original, result) in plan.items():
             _put_entry(workdir, path, result)
-        visible = set(_changed_files(workdir))
-        hidden = sorted(path for path in plan if path not in visible)
-        if hidden:
-            raise CliError("patch_failed", "the worker patch writes files the repository ignores: " + ", ".join(hidden),
-                           "Collect a patch that only changes tracked or unignored files.")
-    except (OSError, CliError):
-        _restore(workdir, plan)
-        _assert_at_head(workdir, head)
-        raise
+    except OSError as exc:
+        _restore(workdir, {path: original for path, (original, _r) in plan.items()}, head)
+        raise CliError("patch_failed", "the three-way result could not be written; the head was restored",
+                       _FIX_COLLECT) from exc
 
 
 def _three_way_apply(workdir: Path, patch: str, source_rev: str) -> None:
@@ -2250,17 +2269,38 @@ def _three_way_apply(workdir: Path, patch: str, source_rev: str) -> None:
     head = _run_git(["rev-parse", "HEAD"], workdir).stdout.strip()
     scratch = Path(tempfile.mkdtemp(prefix="bb-3way-"))
     plan: dict[str, tuple[Any, Any]] = {}
+    failure: Exception | None = None
     try:
         plan = _three_way_plan(workdir, patch, source_rev, scratch)
         _apply_plan(workdir, plan, head)
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
-        leftover = scratch.exists()
-    if leftover:
-        _restore(workdir, plan)
-        _assert_at_head(workdir, head)
-        raise CliError("scratch_cleanup_failed", "the three-way scratch directory could not be removed",
-                       "Remove the verifier's bb-3way-* temporary directory by hand, then verify again.")
+    except (CliError, OSError) as exc:
+        failure = exc
+    shutil.rmtree(scratch, ignore_errors=True)
+    if scratch.exists():
+        _restore(workdir, {path: original for path, (original, _r) in plan.items()}, head)
+        also = f" (the apply had also failed: {getattr(failure, 'code', type(failure).__name__)})" if failure else ""
+        raise CliError("scratch_cleanup_failed", "the three-way scratch directory could not be removed" + also,
+                       "Remove the verifier's bb-3way-* temporary directory by hand, then verify again.") from failure
+    if isinstance(failure, CliError):
+        raise failure
+    if failure is not None:
+        raise CliError("patch_failed", "the three-way merge could not be prepared; nothing was applied",
+                       _FIX_COLLECT) from failure
+
+
+def _refuse_hidden_writes(workdir: Path, originals: Mapping[str, Any], changed: Iterable[str], head: str) -> None:
+    """Refuse, and undo, a patch whose effect on a path git does not report (an ignored file).
+
+    Scope, secret and test checks all work from the changed-file list, so a write that list
+    cannot see is refused on either apply path and every patched path is put back as it was.
+    """
+    visible = set(changed)
+    hidden = sorted(path for path, original in originals.items()
+                    if path not in visible and _entry_on_disk(workdir, path) != original)
+    if hidden:
+        _restore(workdir, originals, head)
+        raise CliError("patch_failed", "the worker patch writes files the repository ignores: " + ", ".join(hidden),
+                       "Collect a patch that only changes tracked or unignored files; the patch was reverted.")
 
 
 def _apply_patch(
@@ -2281,6 +2321,8 @@ def _apply_patch(
             "patch changes files outside assigned_files: " + ", ".join(outside),
             "Reject this worker result or amend the brief lease; nothing was applied.",
         )
+    head = _run_git(["rev-parse", "HEAD"], workdir).stdout.strip()
+    originals = {path: _entry_on_disk(workdir, path) for path in patch_files}
     check = _run_git(
         ["apply", "--check", "-"], workdir, input_text=patch, check=False
     )
@@ -2304,6 +2346,7 @@ def _apply_patch(
                 "Collect a patch against the current feature branch and retry.",
             )
     changed = _changed_files(workdir)
+    _refuse_hidden_writes(workdir, originals, changed, head)
     if not changed:
         _reset_patch(workdir)
         raise CliError(

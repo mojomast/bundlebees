@@ -228,12 +228,17 @@ have moved since, typically because the base was merged into it. So:
   the secret scan;
 * the feature worktree is written only once every file has merged cleanly. A
   conflict is refused with `patch_failed` and leaves the worktree exactly at the
-  head (same commit, clean index and status, no conflict markers); a patch that
-  would write a file the repository ignores is refused and undone, because the
-  scan and scope checks could not see it; a failure to remove the scratch
-  directory is refused as `scratch_cleanup_failed` and the worktree is restored.
-  Every rollback re-checks that HEAD, index and worktree are the head again, or
-  fails as `rollback_failed`;
+  head (same commit, clean index and status, no conflict markers). A file that
+  cannot be read at `source_rev` is refused as `git_failed`, never treated as
+  absent, and a symbolic link is refused rather than merged. A failure to remove
+  the scratch directory is refused as `scratch_cleanup_failed`, even when the
+  apply had already failed, and the worktree is restored;
+* on either apply path, a patch that writes a file the repository ignores is
+  refused and every patched path is put back as it was, because the scope,
+  secret and test checks work from the changed-file list and could not see it.
+  Every rollback attempts every path and then re-checks that HEAD, index and
+  worktree are the head again, or fails as `rollback_failed` naming what it
+  could not restore;
 * only the patch's own files are counted, against `HEAD`. Files the base merge
   already committed on the head are neither reported nor counted.
 
