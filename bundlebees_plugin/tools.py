@@ -28,6 +28,7 @@ from .adapters import UnsupportedAdapter
 from . import contract as _contract
 from . import contract_drift as _contract_drift
 from . import contracts as _contracts
+from . import dispatch as _payload
 from . import attribution as _attribution
 from . import flags
 from . import leases as _leases
@@ -502,6 +503,16 @@ def _dispatched(
     return _ok(**out)
 
 
+_FIX_PAYLOAD_PIN = (
+    "Point the payload variable at an existing absolute directory (or unset it); nothing was dispatched."
+)
+
+
+_FIX_LEASE_PIN = (
+    "Fix the payload pin, then record the lease with `hermes bundlebees lease <attempt_id> --brief <file>` before verify."
+)
+
+
 def _record_dispatch(state_dir: Path | None, attempt_id: Any, brief: Mapping[str, Any]) -> dict[str, Any]:
     """Write the immutable coordinator lease and a metrics event for a new attempt.
 
@@ -518,6 +529,10 @@ def _record_dispatch(state_dir: Path | None, attempt_id: Any, brief: Mapping[str
         _leases.record_lease(state_dir, attempt_id, brief)
     except _leases.LeaseError as exc:
         return {"lease_recorded": False, "lease_code": exc.code, "lease_fix": exc.fix}
+    except _payload.PayloadError as exc:
+        # A pin that broke after the launcher accepted the attempt: the attempt
+        # stands but has no lease, so verify will refuse it (fail closed).
+        return {"lease_recorded": False, "lease_code": exc.code, "lease_fix": exc.fix or _FIX_LEASE_PIN}
     try:
         _metrics.append_event(
             state_dir,
@@ -672,6 +687,160 @@ def _state_dir_for(ctx: Any) -> Path | None:
     return plugin_state_dir()
 
 
+_FIX_BRIEF_TEXT = (
+    "Pass the brief as a JSON object rather than a string, since a long string argument can be "
+    "cut off in transit, and resend it unchanged: re-serialising a frozen contract changes its hash."
+)
+
+
+_FIX_BRIEF_LIMIT = (
+    "Send a brief with shallower nesting and shorter integers as a JSON object; nothing was dispatched."
+)
+
+
+def _brief_decode_error(raw: str, exc: json.JSONDecodeError) -> str:
+    """Where a brief string stopped parsing, and whether it looks cut off."""
+    received = len(raw)
+    if _is_json_prefix(raw):
+        return (f"brief JSON ends early at char {exc.pos} of {received} received ({exc.msg}); "
+                "the argument was likely truncated")
+    return f"brief is not valid JSON: {exc.msg} at char {exc.pos} of {received} received"
+
+
+# A string is called a likely truncation exactly when it is a proper prefix of some
+# text json.loads accepts: walk the JSON grammar and stop cleanly at the end.
+
+_WS = " \t\n\r"
+_LITERALS = ("true", "false", "null", "NaN", "Infinity", "-Infinity")
+_NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
+_NUMBER_PREFIX = re.compile(r"-?(?:(?:0|[1-9][0-9]*)(?:\.(?:[0-9]+(?:[eE](?:[+-]?[0-9]*)?)?)?|[eE](?:[+-]?[0-9]*)?)?)?")
+_HEX = set("0123456789abcdefABCDEF")
+_EOF = -1
+
+
+def _string_end(text: str, i: int) -> int | None:
+    """Index after the string starting at text[i] == '"'; _EOF if it runs off the end; None if malformed."""
+    j, n = i + 1, len(text)
+    while j < n:
+        ch = text[j]
+        if ch == '"':
+            return j + 1
+        if ord(ch) < 0x20:
+            return None
+        if ch != "\\":
+            j += 1
+            continue
+        j = _escape_end(text, j)
+        if j is None or j == _EOF:
+            return j
+    return _EOF
+
+
+def _escape_end(text: str, j: int) -> int | None:
+    n = len(text)
+    if j + 1 == n:
+        return _EOF
+    esc = text[j + 1]
+    if esc in '"\\/bfnrt':
+        return j + 2
+    if esc != "u":
+        return None
+    digits = text[j + 2:j + 6]
+    if not all(d in _HEX for d in digits):
+        return None
+    return j + 6 if len(digits) == 4 else _EOF
+
+
+def _scalar_end(text: str, i: int) -> int | None:
+    """Index after the scalar (number or literal) at text[i]; _EOF if cut by the end; None if malformed.
+
+    Works on text at offset i without copying the rest of it, so a long input costs linear time.
+    """
+    n = len(text)
+    for word in _LITERALS:
+        if text.startswith(word, i):
+            return i + len(word)
+        if n - i < len(word) and word.startswith(text[i:]):  # the slice is shorter than the literal
+            return _EOF
+    whole = _NUMBER.match(text, i)
+    head = _NUMBER_PREFIX.match(text, i)
+    if head and head.end() == n and head.end() > i:
+        return _EOF
+    return whole.end() if whole else None
+
+
+def _value_end(text: str, i: int) -> int | None:
+    return _string_end(text, i) if text[i] == '"' else _scalar_end(text, i)
+
+
+def _is_json_prefix(text: str) -> bool:
+    """True when text is a proper prefix of some text json.loads accepts (text itself must not parse)."""
+    stack: list[str] = []
+    expect, i, n = "value", 0, len(text)
+    while True:
+        while i < n and text[i] in _WS:
+            i += 1
+        if i == n:
+            return expect != "end"
+        step = _STEPS[expect](text, i, stack)
+        if step is None:
+            return False
+        expect, i = step
+        if i == _EOF:
+            return True
+
+
+def _after_value(stack):
+    return "end" if not stack else "comma_or_close"
+
+
+def _value(text, i, stack, closer=None):
+    ch = text[i]
+    if closer and ch == closer:
+        stack.pop()
+        return _after_value(stack), i + 1
+    if ch in "{[":
+        stack.append(ch)
+        return ("key_or_close" if ch == "{" else "value_or_close"), i + 1
+    end = _value_end(text, i)
+    if end is None:
+        return None
+    return (_after_value(stack), end) if end != _EOF else ("value", _EOF)
+
+
+def _key(text, i, stack, closer=None):
+    if closer and text[i] == closer:
+        stack.pop()
+        return _after_value(stack), i + 1
+    if text[i] != '"':
+        return None
+    end = _string_end(text, i)
+    if end is None:
+        return None
+    return ("colon", end) if end != _EOF else ("colon", _EOF)
+
+
+def _comma_or_close(text, i, stack):
+    ch, top = text[i], stack[-1]
+    if ch == ",":
+        return ("key" if top == "{" else "value"), i + 1
+    if ch == ("}" if top == "{" else "]"):
+        stack.pop()
+        return _after_value(stack), i + 1
+    return None
+
+
+_STEPS = {
+    "value": lambda t, i, s: _value(t, i, s),
+    "value_or_close": lambda t, i, s: _value(t, i, s, "]"),
+    "key": lambda t, i, s: _key(t, i, s),
+    "key_or_close": lambda t, i, s: _key(t, i, s, "}"),
+    "colon": lambda t, i, s: ("value", i + 1) if t[i] == ":" else None,
+    "comma_or_close": _comma_or_close,
+    "end": lambda t, i, s: None,
+}
+
+
 def _gate(
     args: Mapping[str, Any],
     state_dir: Path | None = None,
@@ -687,13 +856,19 @@ def _gate(
     """
     raw = args.get("brief")
     if isinstance(raw, str):
+        if not raw.strip():
+            return _err("brief_invalid", "brief is an empty string", _FIX_BRIEF_TEXT)
         try:
             parsed = json.loads(raw)
-        except json.JSONDecodeError:
+        except json.JSONDecodeError as exc:
+            return _err("brief_invalid", _brief_decode_error(raw, exc), _FIX_BRIEF_TEXT)
+        except (RecursionError, ValueError):
+            # A decoder limit (nesting depth or integer length), not a syntax error: no
+            # position is known and nothing suggests the string was cut off.
             return _err(
                 "brief_invalid",
-                "brief is not valid JSON",
-                "Pass a JSON object (not a JSON-encoded string of an array).",
+                f"brief JSON exceeds a decoder limit (nesting depth or integer length); {len(raw)} chars received",
+                _FIX_BRIEF_LIMIT,
             )
     else:
         parsed = raw
@@ -868,6 +1043,13 @@ def _dispatch(
             "the plugin data directory is unavailable, so the coordinator lease cannot be recorded",
             "Run bundlebees inside Hermes so plugin_data_dir is available; nothing was dispatched.",
         )
+
+    # The lease records the payload this coordinator serves; an unusable pin
+    # must refuse by name before the launcher or any state is touched.
+    try:
+        _payload.collect_payload()
+    except _payload.PayloadError as exc:
+        return _err(exc.code, exc.error, exc.fix or _FIX_PAYLOAD_PIN)
 
     attached = _attach_accepted_findings(brief, state_dir)
     if isinstance(attached, str):
