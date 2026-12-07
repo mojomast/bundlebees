@@ -1,0 +1,39 @@
+{
+  "branch": "feat/rizz-alerts",
+  "contract_id": "rizz-alerts",
+  "contract_sha256": "6570cee8d23f1027a93b181b083a76bc149d2344d994802f8fd8043b2f7a8c29",
+  "derived_from": {
+    "approved_at": "2026-12-07T04:52:19Z",
+    "approved_by": "Kyle: approved: rizz-alerts 6570cee8d23f1027a93b181b083a76bc149d2344d994802f8fd8043b2f7a8c29 (RED acad97ccd4fcb4eba289e494c711fdcbda2f8440 on red/rizz-alerts-r1).",
+    "contract": ".rizzstack/contracts/6570cee8d23f1027a93b181b083a76bc149d2344d994802f8fd8043b2f7a8c29.json"
+  },
+  "id": "rizz-alerts",
+  "lease_version": "rizzstack.lease/1",
+  "review": {
+    "approved_at": "2026-12-07T04:52:19Z",
+    "approved_by": "Kyle: approved: rizz-alerts 6570cee8d23f1027a93b181b083a76bc149d2344d994802f8fd8043b2f7a8c29 (RED acad97ccd4fcb4eba289e494c711fdcbda2f8440 on red/rizz-alerts-r1).",
+    "note": "contract_sha256 names the owner-approved frozen contract for rizz-alerts; scope and source_rev are its verbatim scope. source_rev acad97ccd4fcb4eba289e494c711fdcbda2f8440 is the RED on red/rizz-alerts-r1, 18 collected ids at it, every AC reference resolved and all 18 failing. The lease names feat/rizz-alerts so the RED is an ancestor of the slice.",
+    "status": "frozen"
+  },
+  "scope": {
+    "assigned_files": [
+      "scripts/rizz_alerts.py"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      ".github/**",
+      "bundlebees_plugin/**"
+    ],
+    "read_only": [
+      "pyproject.toml",
+      "slop-baseline.json"
+    ],
+    "test_files": [
+      "tests/test_rizz_alerts.py"
+    ]
+  },
+  "slice": "rizz-alerts",
+  "source_rev": "acad97ccd4fcb4eba289e494c711fdcbda2f8440",
+  "verify_sha": "acad97ccd4fcb4eba289e494c711fdcbda2f8440"
+}
