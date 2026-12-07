@@ -22,13 +22,14 @@ import fnmatch
 import hashlib
 import json
 import re
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
 import jsonschema
 
-from .security import scrub
+from .security import child_env, scrub
 
 __all__ = [
     "CONTRACT_VERSION",
@@ -40,6 +41,7 @@ __all__ = [
     "contract_sha256",
     "freeze_contract",
     "check_frozen",
+    "check_supersedes_at_revision",
     "red_set",
     "criteria_tests",
     "added_interfaces",
@@ -111,7 +113,8 @@ class ContractError(Exception):
 
     ``code`` is one of ``contract_invalid``, ``contract_not_frozen``,
     ``contract_changed``, ``contract_missing``, ``stale_revision``,
-    ``scope_violation`` or ``tests_tampered``. ``error`` and ``fix`` are
+    ``supersedes_not_at_revision``, ``scope_violation`` or ``tests_tampered``.
+    ``error`` and ``fix`` are
     scrubbed before exposure; ``field`` is the dotted path of the first
     schema or code-check violation.
     """
@@ -621,6 +624,71 @@ def check_frozen(contract: Mapping[str, Any]) -> str:
             "contract.review.contract_sha256",
         )
     return actual
+
+
+def check_supersedes_at_revision(
+    contract: Mapping[str, Any], repo_path: str | Path
+) -> dict[str, Any]:
+    """Resolve every superseded contract hash in the repository HEAD tree."""
+    predecessors = list(contract.get("supersedes") or [])
+    if not predecessors:
+        return {"revision": None, "resolved": []}
+
+    repo = str(repo_path)
+    env = child_env({"GIT_TERMINAL_PROMPT": "0"})
+    try:
+        head = subprocess.run(
+            ["git", "-C", repo, "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            timeout=30,
+        )
+        revision = head.stdout.strip()
+        if head.returncode != 0 or re.fullmatch(r"[0-9a-f]{40}([0-9a-f]{24})?", revision) is None:
+            raise ContractError(
+                "supersedes_not_at_revision",
+                "could not resolve repository HEAD while checking supersedes",
+                "Pass a Git repository with a resolved HEAD, or use supersedes: [].",
+                "contract.supersedes",
+            )
+
+        resolved: list[str] = []
+        missing: list[str] = []
+        for predecessor in predecessors:
+            path = f"{revision}:.rizzstack/contracts/{predecessor}.json"
+            found = subprocess.run(
+                ["git", "-C", repo, "cat-file", "-e", path],
+                capture_output=True,
+                text=True,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                timeout=30,
+            )
+            if found.returncode == 0:
+                resolved.append(predecessor)
+            else:
+                missing.append(predecessor)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ContractError(
+            "supersedes_not_at_revision",
+            "git could not check supersedes at repository HEAD",
+            "Check the repository and retry, record the intent in notes, or use supersedes: [].",
+            "contract.supersedes",
+        ) from exc
+
+    if missing:
+        names = ", ".join(str(predecessor) for predecessor in missing)
+        raise ContractError(
+            "supersedes_not_at_revision",
+            f"supersedes hash(es) have no contract file at revision {revision}: {names}; "
+            "record the intent in notes or drop the field with supersedes: []",
+            "Commit the predecessor contract files at the validated revision, "
+            "or record the intent in notes and use supersedes: [].",
+            "contract.supersedes",
+        )
+    return {"revision": revision, "resolved": resolved}
 
 
 # ---------------------------------------------------------------------------
