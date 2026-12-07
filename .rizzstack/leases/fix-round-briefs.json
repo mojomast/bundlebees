@@ -1,0 +1,46 @@
+{
+  "branch": "feat/fix-round-briefs",
+  "contract_id": "fix-round-briefs",
+  "contract_sha256": "d2a17ffab70ccf3f67bfb7dafbac40ca0ce36ded27cd96288feecbef5e6dd99d",
+  "derived_from": {
+    "approved_at": "2026-12-07T05:19:57Z",
+    "approved_by": "Kyle: approved: fix-round-briefs d2a17ffab70ccf3f67bfb7dafbac40ca0ce36ded27cd96288feecbef5e6dd99d (RED e841abd1dc721d5ca3cb0e68ed0fa145b1c9927e on red/fix-round-briefs-r1).",
+    "contract": ".rizzstack/contracts/d2a17ffab70ccf3f67bfb7dafbac40ca0ce36ded27cd96288feecbef5e6dd99d.json"
+  },
+  "id": "fix-round-briefs",
+  "lease_version": "rizzstack.lease/1",
+  "review": {
+    "approved_at": "2026-12-07T05:19:57Z",
+    "approved_by": "Kyle: approved: fix-round-briefs d2a17ffab70ccf3f67bfb7dafbac40ca0ce36ded27cd96288feecbef5e6dd99d (RED e841abd1dc721d5ca3cb0e68ed0fa145b1c9927e on red/fix-round-briefs-r1).",
+    "note": "contract_sha256 names the owner-approved frozen contract for fix-round-briefs; scope and source_rev are its verbatim scope. source_rev e841abd1dc721d5ca3cb0e68ed0fa145b1c9927e is the RED on red/fix-round-briefs-r1, 15 collected ids at it (coordinator run: 15 tests, 4 failures, 0 errors), every AC reference resolved. The lease names feat/fix-round-briefs so the RED is an ancestor of the slice.",
+    "status": "frozen"
+  },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/contract.py",
+      "bundlebees_plugin/revision.py",
+      "bundlebees_plugin/cli.py"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      ".github/**",
+      "slop-baseline.json",
+      "bundlebees_plugin/leases.py",
+      "bundlebees_plugin/sandbox.py"
+    ],
+    "read_only": [
+      "pyproject.toml",
+      "tests/test_verify_frozen_pin.py",
+      "tests/test_brief_schema_drift.py",
+      "bundlebees_plugin/schemas/rizzstack-brief.schema.json",
+      "bundlebees_plugin/rizzstack_validators.py"
+    ],
+    "test_files": [
+      "tests/test_fix_round_briefs.py"
+    ]
+  },
+  "slice": "fix-round-briefs",
+  "source_rev": "e841abd1dc721d5ca3cb0e68ed0fa145b1c9927e",
+  "verify_sha": "e841abd1dc721d5ca3cb0e68ed0fa145b1c9927e"
+}
