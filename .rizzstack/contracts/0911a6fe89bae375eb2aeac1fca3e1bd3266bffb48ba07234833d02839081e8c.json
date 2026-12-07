@@ -139,6 +139,7 @@
     "4 collected ids, every one cited once.",
     "Split at the RED 61353e07: 4 failed, 0 errors. They fail because claim_lock does not exist at the base, not because of the environment.",
     "AC-001 is the non-regression: the lock must still exclude a live holder, so a fix that simply drops the flock cannot pass this contract.",
-    "Drafted only. No freeze, no owner line, no dispatch. Card t_6be23986."
+    "Drafted only. No freeze, no owner line, no dispatch. Card t_6be23986.",
+    "Incident note (WO-6 item 8): four credential helpers hung on the claim during pushes today, each blocking every later write until the process was named and killed. A timeout around the helper DOES belong in this slice: the helper is started by a git/gh call made inside the claim window, so it is the same failure the close-on-exec rule removes for the descriptor \u2014 a bounded timeout (fail the write, report the helper, never leave it holding the claim) is the second half of the same guarantee, and shipping close-on-exec alone would still let a hung helper stall the parent write it was started for. It is written as a note rather than an extra AC because the observable behaviour the RED pins is the release; the timeout is the mechanism."
   ]
 }
