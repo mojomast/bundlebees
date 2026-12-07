@@ -1,18 +1,18 @@
 {
   "branch": "feat/fix-round-briefs",
   "contract_id": "fix-round-briefs",
-  "contract_sha256": "d2a17ffab70ccf3f67bfb7dafbac40ca0ce36ded27cd96288feecbef5e6dd99d",
+  "contract_sha256": "9fb925ac373b98b820ae7291e29969108c424001d4f9002000f2b094448e8b4a",
   "derived_from": {
-    "approved_at": "2026-12-07T05:19:57Z",
-    "approved_by": "Kyle: approved: fix-round-briefs d2a17ffab70ccf3f67bfb7dafbac40ca0ce36ded27cd96288feecbef5e6dd99d (RED e841abd1dc721d5ca3cb0e68ed0fa145b1c9927e on red/fix-round-briefs-r1).",
-    "contract": ".rizzstack/contracts/d2a17ffab70ccf3f67bfb7dafbac40ca0ce36ded27cd96288feecbef5e6dd99d.json"
+    "approved_at": "2026-12-07T06:22:33Z",
+    "approved_by": "Kyle: approved: fix-round-briefs 9fb925ac373b98b820ae7291e29969108c424001d4f9002000f2b094448e8b4a (RED 0ac71f2e3257b2cbaac2b4edf4e3bef532562f58 on red/fix-round-briefs-r2).",
+    "contract": ".rizzstack/contracts/9fb925ac373b98b820ae7291e29969108c424001d4f9002000f2b094448e8b4a.json"
   },
   "id": "fix-round-briefs",
   "lease_version": "rizzstack.lease/1",
   "review": {
-    "approved_at": "2026-12-07T05:19:57Z",
-    "approved_by": "Kyle: approved: fix-round-briefs d2a17ffab70ccf3f67bfb7dafbac40ca0ce36ded27cd96288feecbef5e6dd99d (RED e841abd1dc721d5ca3cb0e68ed0fa145b1c9927e on red/fix-round-briefs-r1).",
-    "note": "contract_sha256 names the owner-approved frozen contract for fix-round-briefs; scope and source_rev are its verbatim scope. source_rev e841abd1dc721d5ca3cb0e68ed0fa145b1c9927e is the RED on red/fix-round-briefs-r1, 15 collected ids at it (coordinator run: 15 tests, 4 failures, 0 errors), every AC reference resolved. The lease names feat/fix-round-briefs so the RED is an ancestor of the slice.",
+    "approved_at": "2026-12-07T06:22:33Z",
+    "approved_by": "Kyle: approved: fix-round-briefs 9fb925ac373b98b820ae7291e29969108c424001d4f9002000f2b094448e8b4a (RED 0ac71f2e3257b2cbaac2b4edf4e3bef532562f58 on red/fix-round-briefs-r2).",
+    "note": "contract_sha256 names the owner-approved frozen contract for fix-round-briefs; scope and source_rev are its verbatim scope. source_rev 0ac71f2e3257b2cbaac2b4edf4e3bef532562f58 is the RED on red/fix-round-briefs-r2, 17 collected ids at it (coordinator run: 17 tests, 5 failures, 0 errors), every AC reference resolved. The r2 frozen contract supersedes r1 d2a17ffa as the lease's contract; the r1 file is retained, unreferenced, because a superseded lease may go but its frozen contract bytes are never deleted. The timestamps in derived_from and review record the FREEZE time, not the contract's review.approved_at. The lease names feat/fix-round-briefs so the RED is an ancestor of the slice.",
     "status": "frozen"
   },
   "scope": {
@@ -41,6 +41,6 @@
     ]
   },
   "slice": "fix-round-briefs",
-  "source_rev": "e841abd1dc721d5ca3cb0e68ed0fa145b1c9927e",
-  "verify_sha": "e841abd1dc721d5ca3cb0e68ed0fa145b1c9927e"
+  "source_rev": "0ac71f2e3257b2cbaac2b4edf4e3bef532562f58",
+  "verify_sha": "0ac71f2e3257b2cbaac2b4edf4e3bef532562f58"
 }

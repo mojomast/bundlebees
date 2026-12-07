@@ -1,0 +1,177 @@
+{
+  "acceptance_criteria": [
+    {
+      "id": "AC-001",
+      "regression": false,
+      "statement": "check_brief_against_contract accepts a brief at a source_rev other than the contract's when it carries fix_round {\"pr\": 7}.",
+      "tests": [
+        "tests/test_fix_round_briefs.py::test_a_fix_round_brief_may_name_the_slice_head"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-002",
+      "regression": true,
+      "statement": "A different source_rev with fix_round absent, null, empty, pr 0, pr negative, pr a string, pr a bool, fix_round not an object, or fix_round with a key besides 'pr' is refused stale_revision; a brief at the contract's source_rev passes without fix_round.",
+      "tests": [
+        "tests/test_fix_round_briefs.py::test_without_a_valid_fix_round_a_different_revision_is_still_stale",
+        "tests/test_fix_round_briefs.py::test_a_brief_at_the_contract_revision_needs_no_fix_round"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-003",
+      "regression": false,
+      "statement": "bundlebees verify of a fix-round lease: succeeds (green valid, dry run) when its source_rev is a slice-branch commit after the RED and the frozen test file is unchanged; is refused fix_round_diverged when the revision has unrelated history; fix_round_tests_changed when the frozen test file was edited after the RED; and branch_diverged when the revision descends from the RED but is not on the leased branch.",
+      "tests": [
+        "tests/test_fix_round_briefs.py::test_verify_accepts_a_fix_round_built_on_the_slice_head",
+        "tests/test_fix_round_briefs.py::test_verify_refuses_a_fix_round_whose_head_does_not_descend_from_the_red",
+        "tests/test_fix_round_briefs.py::test_verify_refuses_a_fix_round_whose_frozen_tests_changed",
+        "tests/test_fix_round_briefs.py::test_verify_refuses_a_fix_round_at_a_revision_outside_the_leased_branch"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-004",
+      "regression": true,
+      "statement": "bundlebees verify still refuses stale_revision for a lease at a different source_rev without fix_round, and a first attempt at the RED verifies as before.",
+      "tests": [
+        "tests/test_fix_round_briefs.py::test_verify_still_refuses_a_different_revision_without_a_fix_round",
+        "tests/test_fix_round_briefs.py::test_verify_at_the_red_is_unchanged"
+      ],
+      "verification": "test"
+    }
+  ],
+  "authorization": {
+    "human_gates": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish"
+    ],
+    "not_authorized": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish",
+      "restart",
+      "force-push",
+      "branch deletion",
+      "edit approved tests"
+    ]
+  },
+  "contract_version": "acdd/1",
+  "evidence_required": [
+    "red",
+    "green",
+    "review"
+  ],
+  "id": "fix-round-briefs",
+  "interfaces": [
+    {
+      "change": "modify",
+      "kind": "function",
+      "name": "bundlebees_plugin.contract.check_brief_against_contract",
+      "notes": "Adds fix_round_pr(brief) -> int | None (exactly {'pr': int >= 1}, bool excluded, no other key). A source_rev mismatch is refused stale_revision unless fix_round_pr(brief) is not None. The pr is a label recorded with the attempt; it is not checked against the lease. Scope checks after it are unchanged."
+    },
+    {
+      "change": "add",
+      "kind": "function",
+      "name": "bundlebees_plugin.revision.check_fix_round_base",
+      "notes": "check_fix_round_base(workdir, red, source_rev, test_files, run_git=default_run_git): RevisionError fix_round_diverged unless `git merge-base --is-ancestor red source_rev`; RevisionError fix_round_tests_changed unless each test file resolves to the same blob at red and at source_rev."
+    },
+    {
+      "change": "modify",
+      "kind": "function",
+      "name": "bundlebees_plugin.cli verify (revision step)",
+      "notes": "After the existing revision checks and before scope/apply: when a contract is attached and the brief's source_rev differs from the contract's, call check_fix_round_base with the contract's scope.test_files."
+    }
+  ],
+  "notes": [
+    "17 collected ids at the RED from 9 test functions: one is parametrized nine ways; 8 + 9 = 17. Every id is cited exactly once.",
+    "Split at the RED: the 5 ids in AC-001 and AC-003 fail with stale_revision; the 12 in AC-002 and AC-004 pass and are regression ACs.",
+    "r2 of fix-round-briefs. r1 (d2a17ffa, RED e841abd1) was frozen on the lease PR bundlebees#387 but not merged, so it is not listed in supersedes. The host review on #387 found that a caller-supplied pr was the only stated binding; r2 states that the pr is a label, names verify's branch_diverged check as the binding to the leased branch and tests it, and adds the extra-key case to AC-002.",
+    "Not in scope: the workflow repository's strict brief schema (rizzstack.brief/1) gains no fix_round field here, because bundlebees vendors it byte for byte under a sha256 pin. Adding it is a protocol change for a separate card; until then the drift is report-only.",
+    "The same prototype as r1 passes all 17 plus tests/test_brief_schema_drift.py and slop-lint; with it the full bundlebees suite has the same 128 environment-only failures as main, none new.",
+    "Authored by the outside reviewer on the owner's direction typed 2026-12-07 ('fix rounds: allow guarded slice-head briefs (option 1); draft the gate contract'); approval is the owner's own line."
+  ],
+  "outcome": {
+    "observable_behavior": [
+      "check_brief_against_contract accepts a brief whose source_rev differs from the contract's only when the brief carries fix_round, an object with exactly one key 'pr' whose value is an integer of at least 1 (a bool is not an integer); the pr is a label carried into the record, not a binding",
+      "a brief without a well-formed fix_round and a different source_rev is still refused stale_revision; a brief at the contract's source_rev needs no fix_round",
+      "verify of a fix-round attempt refuses fix_round_diverged unless the contract's source_rev is an ancestor of the brief's source_rev, and refuses fix_round_tests_changed unless every file in the contract's scope.test_files has the same blob at both revisions; both refusals come before any patch is applied",
+      "a fix round is bound to its slice by verify's existing branch check: verify checks out the lease's branch and refuses branch_diverged unless that branch's head descends from the brief's source_rev, so a revision that descends from the RED but is not on the leased branch is refused",
+      "verify of a fix-round attempt that passes both guards runs the frozen tests collected at the RED exactly as for a first attempt",
+      "the vendored strict brief schema (the workflow repository's frozen protocol, pinned by sha256) is not changed, so a fix-round brief records one report-only brief_schema_drift finding"
+    ],
+    "summary": "Card t_e3b26960; the owner chose guarded slice-head briefs on 2026-12-07. check_brief_against_contract refuses any brief whose source_rev differs from the contract's (stale_revision), so after a host CHANGES verdict no worker fix round can be dispatched on the slice branch as it stands, and every fix round falls to a person. A brief may now declare fix_round {pr} and name the slice head; verify proves the guards before any patch is applied."
+  },
+  "risk": {
+    "blast_radius": "what the dispatch gate and verify accept as a brief's revision; a weak guard would let a worker build on a branch whose frozen tests were changed or whose history does not contain the RED",
+    "reasons": [
+      "changes a gate check (stale_revision) on the dispatch and verify paths; declared high above the medium path floor",
+      "the guards are enforced in verify, where the repository is available, before any patch is applied"
+    ],
+    "tier": "high"
+  },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/contract.py",
+      "bundlebees_plugin/revision.py",
+      "bundlebees_plugin/cli.py"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      ".github/**",
+      "slop-baseline.json",
+      "bundlebees_plugin/leases.py",
+      "bundlebees_plugin/sandbox.py"
+    ],
+    "read_only": [
+      "pyproject.toml",
+      "tests/test_verify_frozen_pin.py",
+      "tests/test_brief_schema_drift.py",
+      "bundlebees_plugin/schemas/rizzstack-brief.schema.json",
+      "bundlebees_plugin/rizzstack_validators.py"
+    ],
+    "test_files": [
+      "tests/test_fix_round_briefs.py"
+    ]
+  },
+  "source_rev": "0ac71f2e3257b2cbaac2b4edf4e3bef532562f58",
+  "supersedes": [],
+  "targets": [
+    {
+      "base": "caa5fb24cfb8fb29da8e1cd3c2ce1b118fb748f9",
+      "red": "0ac71f2e3257b2cbaac2b4edf4e3bef532562f58",
+      "red_branch": "red/fix-round-briefs-r2",
+      "repo": "mojomast/bundlebees"
+    }
+  ],
+  "tdd": {
+    "applicable": true
+  },
+  "title": "a fix round can be dispatched and verified at the slice head, guarded by the RED's ancestry and unchanged frozen tests",
+  "verification": {
+    "commands": [
+      "env -u PYTHONPATH -u VIRTUAL_ENV -u WORKFLOW_SRC python3 -m pytest -q -p no:cacheprovider tests/test_fix_round_briefs.py tests/test_verify_frozen_pin.py tests/test_brief_schema_drift.py tests/test_contract_enforcement.py"
+    ],
+    "independent": true,
+    "integration": true
+  },
+  "review": {
+    "status": "approved",
+    "approved_by": "Kyle: approved: fix-round-briefs 9fb925ac373b98b820ae7291e29969108c424001d4f9002000f2b094448e8b4a (RED 0ac71f2e3257b2cbaac2b4edf4e3bef532562f58 on red/fix-round-briefs-r2).",
+    "approved_at": "2026-12-07T06:22:33Z",
+    "contract_sha256": "9fb925ac373b98b820ae7291e29969108c424001d4f9002000f2b094448e8b4a",
+    "test_collection": {
+      "manifest_sha256": "bd5c6f1da8a21aa529eaafdd229da35db62216ff00910dee02c96eec7ddbdaab",
+      "content_sha256": "45f603cadc5dc74821f304d5f13e14a48e81b43fa854a7c008b0f33a35788282",
+      "source_rev": "0ac71f2e3257b2cbaac2b4edf4e3bef532562f58",
+      "collected": 17
+    }
+  }
+}
