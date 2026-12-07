@@ -1,0 +1,138 @@
+{
+  "acceptance_criteria": [
+    {
+      "id": "AC-001",
+      "regression": false,
+      "statement": "The producers are pure functions of a state mapping: drill() reports every producer ok; beat, cursor and lane fire at threshold + 60 s and not at the threshold itself; the review host fires on 2 refusals inside 30 minutes and not on 1, nor when one is older than 30 minutes; unknown sources and a disabled stale lane never alert.",
+      "tests": [
+        "tests/test_rizz_alerts.py::test_the_drill_proves_every_producer_fires_and_clears",
+        "tests/test_rizz_alerts.py::test_a_producer_fires_only_past_its_owner_threshold",
+        "tests/test_rizz_alerts.py::test_the_review_host_needs_two_refusals_inside_thirty_minutes",
+        "tests/test_rizz_alerts.py::test_an_unknown_source_never_alerts_and_a_disabled_lane_stays_silent"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-002",
+      "regression": false,
+      "statement": "collect_beat prefers a fresh last.json over a stale log (no alert), alerts on a stale last.json, falls back to the log when last.json is missing, unparseable, an array, a string, an empty object or has a null timestamp, and is unknown and silent when neither file exists.",
+      "tests": [
+        "tests/test_rizz_alerts.py::test_a_fresh_last_json_wins_over_a_stale_log",
+        "tests/test_rizz_alerts.py::test_a_stale_last_json_still_alerts",
+        "tests/test_rizz_alerts.py::test_without_last_json_the_log_is_the_fallback",
+        "tests/test_rizz_alerts.py::test_a_last_json_without_a_usable_timestamp_falls_back_to_the_log",
+        "tests/test_rizz_alerts.py::test_with_neither_file_the_beat_is_unknown_and_silent"
+      ],
+      "verification": "test"
+    },
+    {
+      "id": "AC-003",
+      "regression": false,
+      "statement": "Run as a program with only the RIZZ_ALERTS_* paths and no journalctl on PATH: --drill exits 0 with passed true; --json with nothing measurable exits 0 with no alerts and every source unknown; a stale last.json prints a line starting 'ALERT beat:' that does not contain the data directory path.",
+      "tests": [
+        "tests/test_rizz_alerts.py::test_the_drill_command_exits_zero_and_reports_passed",
+        "tests/test_rizz_alerts.py::test_a_live_run_with_nothing_measurable_reports_no_alerts",
+        "tests/test_rizz_alerts.py::test_a_live_run_alerts_on_a_stale_beat"
+      ],
+      "verification": "test"
+    }
+  ],
+  "authorization": {
+    "human_gates": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish"
+    ],
+    "not_authorized": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish",
+      "restart",
+      "force-push",
+      "branch deletion",
+      "edit approved tests"
+    ]
+  },
+  "contract_version": "acdd/1",
+  "evidence_required": [
+    "red",
+    "green",
+    "review"
+  ],
+  "id": "rizz-alerts",
+  "interfaces": [
+    {
+      "change": "add",
+      "kind": "module",
+      "name": "scripts/rizz_alerts.py",
+      "notes": "Standard library only; runnable as a program (--drill, --json, or one 'ALERT <id>: <detail>' line per alert). Public functions: evaluate(state, now=None), drill(now=None), collect(now=None), collect_beat(now) and the check_* producers. Paths come from RIZZ_ALERTS_PLUGIN_DATA, RIZZ_ALERTS_JOBS and RIZZ_ALERTS_LEDGER, defaulting to the coordinator's usual locations under the home directory. The ingest collector may read the user journal through journalctl when it exists and is UNKNOWN when it does not. Every function stays within slop-lint's complexity limit; the source the coordinator runs today exceeds it in three places and must be split."
+    }
+  ],
+  "notes": [
+    "18 collected ids at the RED from 12 test functions: two are parametrized (3 thresholds, 5 last.json shapes); 10 + 3 + 5 = 18. Every id is cited exactly once.",
+    "Split at the RED: all 18 fail because scripts/rizz_alerts.py does not exist; every AC is non-regression.",
+    "Source: the coordinator's local script as pasted, scrubbed, on rizzstack#90 (OR-0190 reply). As pasted it fails the 'array' and 'string' last.json cases (AttributeError on a non-object) and exceeds the complexity limit in check_ingest, collect_ingest and collect_beat. A prototype with those fixed passes all 18, slop-lint and --drill.",
+    "Authored by the outside reviewer at the owner's request in chat (2026-12-06); approval is the owner's own line."
+  ],
+  "outcome": {
+    "observable_behavior": [
+      "evaluate(state, now) fires each producer only strictly past its threshold (beat 30 min, cursor 45 min, lane 6 h while enabled, ingest 2 h or a source error, review host 2 refusals in 30 min), and drill() proves each fires on a synthetic stall and clears on recovery",
+      "a source in status unknown never alerts, and a stale merge lane stays silent while the lane is disabled",
+      "collect_beat reads dispatch-beat/last.json first; it falls back to log-only.jsonl only when last.json is absent, unparseable, not a JSON object, or has no 'at'/'ts' timestamp; with neither file the beat is unknown",
+      "every path the script reads comes from RIZZ_ALERTS_PLUGIN_DATA, RIZZ_ALERTS_JOBS and RIZZ_ALERTS_LEDGER when set; --drill exits 0 and prints passed true; a live run with nothing measurable prints no alerts and exits 0; a stale beat prints one 'ALERT beat:' line without the data path"
+    ],
+    "summary": "OR-0176 item 5. The five no-agent stall producers (ingest, cursor, review host, merge lane, dispatch beat; thresholds fixed by the owner in OR-0114 item 3) ran from a script kept only on the Hermes host. Its beat producer read only dispatch-beat/log-only.jsonl, whose writer job is disabled, so it reported a stalled beat while the beat rewrote dispatch-beat/last.json every tick, and that false alarm halted dispatch. The script lands in the repo with the beat reading last.json first."
+  },
+  "risk": {
+    "blast_radius": "a standalone script that only reads local state files and prints alerts; nothing in the plugin imports it and it writes nothing",
+    "reasons": [
+      "source path outside docs/ and tests/ (path floor medium)",
+      "a false stall alarm halts dispatch, and a missed one hides a real stall"
+    ],
+    "tier": "medium"
+  },
+  "scope": {
+    "assigned_files": [
+      "scripts/rizz_alerts.py"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      ".github/**",
+      "bundlebees_plugin/**"
+    ],
+    "read_only": [
+      "pyproject.toml",
+      "slop-baseline.json"
+    ],
+    "test_files": [
+      "tests/test_rizz_alerts.py"
+    ]
+  },
+  "source_rev": "acad97ccd4fcb4eba289e494c711fdcbda2f8440",
+  "supersedes": [],
+  "targets": [
+    {
+      "base": "e4ba3ba6d1ddfd063b30a720585684ff15c4e472",
+      "red": "acad97ccd4fcb4eba289e494c711fdcbda2f8440",
+      "red_branch": "red/rizz-alerts-r1",
+      "repo": "mojomast/bundlebees"
+    }
+  ],
+  "tdd": {
+    "applicable": true
+  },
+  "title": "the coordinator's stall alerts live in the repo as scripts/rizz_alerts.py, and the beat producer reads last.json first",
+  "verification": {
+    "commands": [
+      "env -u PYTHONPATH -u VIRTUAL_ENV python3 -m pytest -q -p no:cacheprovider tests/test_rizz_alerts.py",
+      "python3 scripts/rizz_alerts.py --drill"
+    ],
+    "independent": true,
+    "integration": false
+  }
+}
