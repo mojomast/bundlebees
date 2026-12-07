@@ -35,6 +35,7 @@ message is scrubbed before it can reach a tool envelope.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import time
@@ -215,8 +216,10 @@ def check_provenance(contract_body: Mapping[str, Any], *, packet: Any = None) ->
             "Use acdd/1; validators refuse versions they do not know.",
             "contract.contract_version",
         )
-    out = {"contract_version": str(version), "workflow_ref": ""}
+    out = {"contract_version": str(version), "workflow_ref": None}
     if packet is None:
+        if os.environ.get("WORKFLOW_SRC") or os.environ.get("REQUIRE_WORKFLOW") == "1":
+            out["workflow_ref"] = pinned_workflow_ref()
         return out
     if not isinstance(packet, Mapping):
         _refuse("provenance_invalid", "the feature packet is not an object",
