@@ -26,7 +26,7 @@
     {
       "id": "AC-003",
       "regression": false,
-      "statement": "The sanctioned paths come only from a contract the owner's process landed: the frozen contract in the lease record's brief, whose contract file and lease (naming the same hash) are both on the trusted branch. Its exact assigned files are returned in order; a record without a contract, a hash mismatch, a contract never landed, a landed contract without its lease, a lease naming another hash, and no repository or an unknown ref each sanction nothing; and the verify command's scan helper resolves the trusted branch and passes the paths to check_patch_subversion.",
+      "statement": "The sanctioned paths come only from a contract the owner's process landed for this slice: the frozen contract in the lease record's brief, whose contract file and lease (naming the same hash) are both on the trusted branch, and whose lease's branch and source_rev equal the branch and source revision being verified. Its exact assigned files are returned in order; a record without a contract, a hash mismatch, a contract never landed, a landed contract without its lease, a lease naming another hash, a lease for another branch or another source revision, a missing or malformed branch or source revision, and no repository or an unknown ref each sanction nothing; and the verify command's scan helper resolves the trusted branch, passes the branch and source revision, and hands the paths to check_patch_subversion only when the lease applies.",
       "tests": [
         "tests/test_subversion_assigned_files.py::test_the_sanctioned_paths_are_the_landed_contracts_exact_assigned_files",
         "tests/test_subversion_assigned_files.py::test_a_record_without_a_contract_sanctions_nothing",
@@ -35,6 +35,9 @@
         "tests/test_subversion_assigned_files.py::test_a_landed_contract_without_its_lease_sanctions_nothing",
         "tests/test_subversion_assigned_files.py::test_a_lease_naming_another_hash_sanctions_nothing",
         "tests/test_subversion_assigned_files.py::test_no_repository_or_an_unknown_ref_sanctions_nothing",
+        "tests/test_subversion_assigned_files.py::test_a_lease_for_another_branch_sanctions_nothing",
+        "tests/test_subversion_assigned_files.py::test_a_lease_for_another_source_revision_sanctions_nothing",
+        "tests/test_subversion_assigned_files.py::test_without_the_branch_or_source_revision_nothing_is_sanctioned",
         "tests/test_subversion_assigned_files.py::test_cli_verify_passes_the_sanctioned_paths_to_the_scan"
       ],
       "verification": "test"
@@ -94,24 +97,25 @@
       "change": "add",
       "kind": "function",
       "name": "bundlebees_plugin.acdd_cli.sanctioned_scan_paths",
-      "notes": "sanctioned_scan_paths(record, repo_root=None, trusted_ref=None) -> tuple[str, ...]: the exact (glob-free) scope.assigned_files of the contract in record['brief'], in order, without duplicates, only when ALL hold: that contract validates and check_frozen passes (giving its hash H); in repo_root at trusted_ref, `.rizzstack/contracts/<H>.json` exists, parses, and check_frozen on it returns H; and `.rizzstack/leases/<contract id>.json` exists there and its contract_sha256 equals H. A lease reaches the trusted branch only through the lease-tamper gate's reviewed merge, so this binds the sanction to the owner's landed approval rather than to a self-consistent document. No record contract, no repo_root, no trusted_ref, an unreadable git object, a parse error or any mismatch returns (). It reads with `git show <ref>:<path>` under security.child_env and never raises."
+      "notes": "sanctioned_scan_paths(record, repo_root=None, trusted_ref=None, *, source_rev=None, branch=None) -> tuple[str, ...]: the exact (glob-free) scope.assigned_files of the contract in record['brief'], in order, without duplicates, only when ALL hold: that contract validates and check_frozen passes (giving its hash H); in repo_root at trusted_ref, `.rizzstack/contracts/<H>.json` exists, parses, and check_frozen on it returns H; `.rizzstack/leases/<contract id>.json` exists there with contract_sha256 equal to H; and that lease applies to this verification: its `branch` equals `branch` exactly and its `source_rev` equals `source_rev` (a 40- or 64-hex revision, compared without regard to case). A lease reaches the trusted branch only through the lease-tamper gate's reviewed merge, so this binds the sanction to the owner's landed approval of this slice at this revision. No record contract, no repo_root, no trusted_ref, a missing or malformed branch or source_rev, an unreadable git object, a parse error or any mismatch returns (). It reads with `git show <ref>:<path>` under security.child_env and never raises."
     },
     {
       "change": "add",
       "kind": "function",
       "name": "bundlebees_plugin.cli.scan_subversion_for_verify",
-      "notes": "scan_subversion_for_verify(patch, repo_root, source_rev, record): the verify command's subversion scan. The trusted ref is the first of origin/HEAD, origin/main, origin/master that resolves to a commit in repo_root (the refs `integrate` already trusts); none resolving means no trusted ref. It calls verify_local.check_patch_subversion (looked up on the module at call time) with assigned_paths=acdd_cli.sanctioned_scan_paths(record, repo_root, trusted_ref) when that is non-empty, and exactly as before (patch, repo_root=, source_rev=, no assigned_paths keyword) when it is empty, so existing callers and spies keep working. The verify command uses it in place of its direct check_patch_subversion call; the scan keeps its place before contract preflight. When the scan sanctioned anything, the verify evidence records it next to the subtracted findings."
+      "notes": "scan_subversion_for_verify(patch, repo_root, source_rev, record, branch=None): the verify command's subversion scan. The trusted ref is the first of origin/HEAD, origin/main, origin/master that resolves to a commit in repo_root (the refs `integrate` already trusts); none resolving means no trusted ref. It calls verify_local.check_patch_subversion (looked up on the module at call time) with assigned_paths=acdd_cli.sanctioned_scan_paths(record, repo_root, trusted_ref, source_rev=source_rev, branch=branch) when that is non-empty, and exactly as before (patch, repo_root=, source_rev=, no assigned_paths keyword) when it is empty, so existing callers and spies keep working. The verify command calls it in place of its direct check_patch_subversion call, keeping the scan before contract preflight, and passes as branch the same value it later resolves as its target branch (the --branch argument, else the lease record's branch, else config branch or sync_branch). When the scan sanctioned anything, the verify evidence records it next to the subtracted findings."
     }
   ],
   "notes": [
-    "16 collected ids from 16 test functions; every id is cited exactly once.",
-    "Split at the RED 32d7be35: 15 fail (AC-001..AC-003) as test failures, since every module under test is imported inside the test bodies; 1 passes (AC-004, the regression AC).",
+    "19 collected ids from 19 test functions; every id is cited exactly once.",
+    "Split at the RED cb5ef427: 18 fail (AC-001..AC-003) as test failures, since every module under test is imported inside the test bodies; 1 passes (AC-004, the regression AC).",
     "r2. The host review of the r1 lease (bundlebees#390, at 37bc5eab) found that r1 sanctioned paths from any self-consistent contract in the lease record's brief: matching a hash in the contract's own review block shows consistency, not owner authorization. r2 binds the sanction to the landed contract file and lease on the trusted default branch, and freezes the negative cases the host asked for (a self-consistent contract never landed; a landed contract without its lease; a lease naming another hash). r1 (b5e5f528, RED 2307abbf) was frozen on #390 but never merged, so supersedes stays empty.",
-    "Slice branch: feat/subversion-assigned-files-r2, created at this RED and carrying nothing else.",
+    "r3. The second host review of the lease (bundlebees#390, at 11646bef) found that r2 proved a landed contract and a lease naming its hash exist, but not that the lease applies to the slice being verified. r3 requires the landed lease's branch and source_rev to equal the branch and source revision verify was asked about, and freezes the negative cases (a valid lease for another branch; for another source revision; a missing or malformed branch or source revision). r2 (80821205, RED 32d7be35) was frozen on #390 but never merged; neither was r1, so supersedes stays empty.",
+    "Slice branch: feat/subversion-assigned-files-r3, created at this RED and carrying nothing else.",
     "Card t_b89e06b4. The owner's line (2026-12-07): 'scanner: added lines in a file the contract assigns are not subversion; the outside reviewer cuts the contract for card t_b89e06b4 to include this; owner-comment-approvals r6 waits for it.' The r5 slice of owner-comment-approvals (rizzstack) was refused for the added read permissions in .github/workflows/gate-authority.yml and gitleaks.yml, both assigned by its contract.",
     "Narrow on purpose: only the 'workflow' path kind is sanctioned. Content findings in an assigned workflow (for example a pytest flag) and every other path kind (conftest, startup hooks, pytest config, .pth, pyproject plugin entry points) keep refusing. A contract that wants one of those edits needs its own owner decision.",
     "The two other false positives on card t_b89e06b4 are not in this contract: the forced_exit rule on `if __name__ == \"__main__\": sys.exit(main())` is pinned as refused for a new file by a frozen test of an earlier merged contract (tests/test_subversion_base_subtraction.py::test_a_new_file_with_a_module_level_exit_is_refused), so changing it needs that contract superseded; and the secret assignment rule on `token=` keyword arguments is a security-scanner change that needs its own must-fail corpus. Both stay on the card.",
-    "Prototype: the four interface changes pass all 16 ids and the existing subversion suites named in verification. One design constraint found while prototyping: an existing frozen test spies check_patch_subversion with a three-argument signature, so the verify helper must call it without the new keyword when nothing is sanctioned.",
+    "Prototype: the four interface changes pass all 19 ids and the existing subversion suites named in verification. One design constraint found while prototyping: an existing frozen test spies check_patch_subversion with a three-argument signature, so the verify helper must call it without the new keyword when nothing is sanctioned.",
     "Authored by the outside reviewer on the owner's direction typed 2026-12-07; approval is the owner's own line."
   ],
   "outcome": {
@@ -119,13 +123,13 @@
       "an added line in a workflow file the frozen contract assigns by exact path produces no 'workflow' finding; the finding is listed on the scan result's `sanctioned` attribute instead",
       "a workflow file the contract does not assign, or assigns only through a glob, is still refused with test_subversion",
       "any other finding in an assigned file (a content finding, a conftest or other path kind) is still refused",
-      "the sanction needs the owner's landed approval: the same contract file and a lease naming its hash on the repository's trusted default branch; a record without a contract, a contract whose hash does not match its review block, a self-consistent contract that never landed, a landed contract without its lease, a lease naming another hash, or no repository or trusted ref sanctions nothing",
+      "the sanction needs the owner's landed approval: the same contract file and a lease naming its hash on the repository's trusted default branch; a record without a contract, a contract whose hash does not match its review block, a self-consistent contract that never landed, a landed contract without its lease, a lease naming another hash, a lease for another branch or another source revision, or no repository, trusted ref, branch or source revision sanctions nothing",
       "the verify command passes the sanctioned paths to the scan; with none, the scan is called exactly as before"
     ],
     "summary": "A slice whose frozen, owner-approved contract assigns a workflow file can add lines to it without the verify scan refusing it as subversion; nothing else about the scan changes."
   },
   "risk": {
-    "blast_radius": "the verify command's subversion scan for every slice: a wrong sanction lets a worker edit CI configuration without refusal. The sanction is limited to the 'workflow' path kind, exact assigned paths, and a contract whose file and lease are both on the trusted default branch, and it is reported in the scan result and verify evidence.",
+    "blast_radius": "the verify command's subversion scan for every slice: a wrong sanction lets a worker edit CI configuration without refusal. The sanction is limited to the 'workflow' path kind, exact assigned paths, and a contract whose file and lease are both on the trusted default branch and whose lease names the branch and source revision being verified, and it is reported in the scan result and verify evidence.",
     "reasons": [
       "source path outside docs/ and tests/ (path floor medium)",
       "security control: narrows when the test-runner subversion scan refuses a patch"
@@ -163,13 +167,13 @@
       "tests/test_subversion_assigned_files.py"
     ]
   },
-  "source_rev": "32d7be3587a4a6e5fc2026c0cd9beb012965381b",
+  "source_rev": "cb5ef427586856a1c83093ab21d46ab474247ee6",
   "supersedes": [],
   "targets": [
     {
       "base": "71cb9147225fb554bd7d6166a5324e1812177e65",
-      "red": "32d7be3587a4a6e5fc2026c0cd9beb012965381b",
-      "red_branch": "red/subversion-assigned-files-r2",
+      "red": "cb5ef427586856a1c83093ab21d46ab474247ee6",
+      "red_branch": "red/subversion-assigned-files-r3",
       "repo": "mojomast/bundlebees"
     }
   ],
@@ -187,14 +191,14 @@
   },
   "review": {
     "status": "approved",
-    "approved_by": "Kyle (owner) typed: approved: subversion-assigned-files 80821205e10bfe7a5da0bf8c42d47854d021c7df894bb668b8dd8d644c7a8324 (RED 32d7be3587a4a6e5fc2026c0cd9beb012965381b on red/subversion-assigned-files-r2).",
-    "approved_at": "2026-12-07T17:54:47Z",
-    "contract_sha256": "80821205e10bfe7a5da0bf8c42d47854d021c7df894bb668b8dd8d644c7a8324",
+    "approved_by": "Kyle (owner) typed: approved: subversion-assigned-files 51855318a49a77176085c1f20ed7c63f93d3258319120cf854877ba16016de17 (RED cb5ef427586856a1c83093ab21d46ab474247ee6 on red/subversion-assigned-files-r3).",
+    "approved_at": "2026-12-07T18:15:55Z",
+    "contract_sha256": "51855318a49a77176085c1f20ed7c63f93d3258319120cf854877ba16016de17",
     "test_collection": {
-      "manifest_sha256": "7e6231d58f244ac4da09dcd2ea5036820158e801973a321f52425c4448ff4fb7",
-      "content_sha256": "98e17ace79c032d66fa7d3a397b4ce544ef390de7a5c4f65fbb9f362f35dde17",
-      "source_rev": "32d7be3587a4a6e5fc2026c0cd9beb012965381b",
-      "collected": 16
+      "manifest_sha256": "e03bd791a44a5ba5f7c58d446d3d88d1c4f26070e5bd8b3b5f9dfb35ed20d587",
+      "content_sha256": "63cb553ce55de69c5f37a32c334f743de8f9fb7c251124bd0bd6141837fb52ea",
+      "source_rev": "cb5ef427586856a1c83093ab21d46ab474247ee6",
+      "collected": 19
     }
   }
 }
