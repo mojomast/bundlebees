@@ -29,6 +29,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -50,6 +51,9 @@ MAX_EPOCH = 253402300799.0  # 9999-12-31T23:59:59Z, the last second datetime tak
 BEAT_KEYS = ("at", "ts")
 INGEST_UNIT = "bundlebees-rails-ingest.service"
 BENIGN_INGEST_ERRORS = frozenset({"ingest_running"})
+FUTURE_SKEW = 60  # a stamp this far ahead of now is not evidence of freshness
+LANE_JOBS = ("rizzstack-auto-merge-v5", "rizzstack-merge-lane-v5")
+REFUSAL_RE = re.compile(r'"ok"\s*:\s*false|MiB free')
 
 
 def _now(value):
@@ -69,7 +73,10 @@ def _timestamp(value):
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        stamp = float(value)
+        try:
+            stamp = float(value)
+        except (OverflowError, ValueError):
+            return None
     elif isinstance(value, str) and value.strip():
         stamp = _parse_iso(value.strip())
     else:
@@ -94,8 +101,8 @@ def _parse_iso(text):
 
 def _clean(value):
     """One alert field, escaped so a payload cannot impersonate another line."""
-    text = " ".join(str(value).split())
-    return text[:200]
+    printable = "".join(ch if ch.isprintable() else " " for ch in str(value))
+    return " ".join(printable.split())[:200]
 
 
 def _unknown(why):
@@ -115,6 +122,9 @@ def _alert(producer, message, **extra):
 
 
 def _age(now, stamp):
+    """Seconds since *stamp*, or None when the stamp is ahead of the clock."""
+    if stamp is None or stamp > now + FUTURE_SKEW:
+        return None
     return max(0.0, now - stamp)
 
 
@@ -126,10 +136,8 @@ def _stale_check(producer, entry, now, threshold, description):
     if not isinstance(entry, Mapping) or entry.get("status") != "ok":
         return None
     stamp = _timestamp(entry.get("ts"))
-    if stamp is None:
-        return None
     age = _age(now, stamp)
-    if age <= threshold:
+    if age is None or age <= threshold:
         return None
     return _alert(
         producer,
@@ -144,8 +152,7 @@ def _source_reason(name, facts, now):
     if not isinstance(facts, Mapping):
         return None
     error = facts.get("error")
-    stamp = _timestamp(facts.get("last_ok_ts"))
-    since = None if stamp is None else _age(now, stamp)
+    since = _age(now, _timestamp(facts.get("last_ok_ts")))
     suffix = "" if since is None else f" (last success {_minutes(since)} min ago)"
     if error:
         return f"{name}: {error}{suffix}"
@@ -165,9 +172,9 @@ def _ingest_reasons(entry, now):
             reason = _source_reason(name, sources[name], now)
             if reason is not None:
                 reasons.append(reason)
-    stamp = _timestamp(entry.get("ts"))
-    if not reasons and stamp is not None and _age(now, stamp) > THRESHOLDS["ingest"]:
-        reasons.append(f"no successful import for {_minutes(_age(now, stamp))} min")
+    since = _age(now, _timestamp(entry.get("ts")))
+    if not reasons and since is not None and since > THRESHOLDS["ingest"]:
+        reasons.append(f"no successful import for {_minutes(since)} min")
     return reasons
 
 
@@ -356,7 +363,7 @@ def _mapping_stamp(payload, keys):
 
 def _log_stamp(path, keys=BEAT_KEYS):
     """The newest usable stamp in a JSONL file, None when the tail is unreadable."""
-    text = _read_text(path)
+    text = _read_text(path, errors="strict")
     if text is None:
         return None
     lines = [line for line in text.splitlines() if line.strip()]
@@ -439,7 +446,7 @@ def _completion_body(message):
         body = json.loads(message)
     except ValueError:
         return None
-    if not isinstance(body, Mapping) or "ok" not in body:
+    if not isinstance(body, Mapping) or not isinstance(body.get("ok"), bool):
         return None
     return body
 
@@ -451,14 +458,20 @@ def _error_code(value):
 
 
 def _per_source(records):
+    """Per-source facts, or None when a completion record is malformed."""
     sources = {}
-    for _stamp, body in records or []:
-        for name, facts in (body.get("sources") or {}).items():
-            if not isinstance(facts, Mapping):
-                continue
+    for stamp, body in records or []:
+        facts_by_source = body.get("sources")
+        if facts_by_source is None:
+            continue
+        if not isinstance(facts_by_source, Mapping):
+            return None
+        for name, facts in facts_by_source.items():
+            if not isinstance(facts, Mapping) or not isinstance(facts.get("ok"), bool):
+                return None
             slot = sources.setdefault(str(name), {"last_ok": None, "error": None})
-            if facts.get("ok"):
-                slot["last_ok"] = _stamp
+            if facts["ok"]:
+                slot["last_ok"] = stamp
                 slot["error"] = None
             else:
                 slot["error"] = _error_code(facts.get("error"))
@@ -471,8 +484,10 @@ def _overall_error(records):
     for _stamp, body in records or []:
         if body.get("ok") is False:
             code = _error_code(body.get("error"))
-            error = None if code in BENIGN_INGEST_ERRORS else code
-        elif body.get("ok") is True:
+            if code in BENIGN_INGEST_ERRORS:
+                continue  # a skip says nothing about the last real result
+            error = code
+        else:
             error = None
     return error
 
@@ -494,8 +509,12 @@ def _ledger_cursor():
 
 def _ingest_state(records, receipts, position):
     sources = _per_source(records)
+    if sources is None:
+        return None
     stamps = [slot["last_ok"] for slot in sources.values() if slot.get("last_ok") is not None]
-    newest = max(stamps + [receipts]) if stamps or receipts else None
+    if receipts is not None:
+        stamps.append(receipts)
+    newest = max(stamps) if stamps else None
     return {
         "status": "ok",
         "ts": _iso(newest) if newest is not None else None,
@@ -515,6 +534,8 @@ def collect_ingest(now=None):
     if records is None and receipts is None:
         return _unknown("no ingest journal and no import receipts")
     state = _ingest_state(records, receipts, position)
+    if state is None:
+        return _unknown("a malformed ingest completion record")
     if state["ts"] is None and not state["error"] and not any(
         slot["error"] for slot in state["per_source"].values()
     ):
@@ -524,9 +545,25 @@ def collect_ingest(now=None):
 
 def collect_cursor(now=None):
     stamp, position = _ledger_cursor()
-    if stamp is None:
-        return _unknown("no usable cursor timestamp in the ledger")
+    if stamp is None or position is None:
+        return _unknown("no import receipt and cursor position in the ledger")
     return _ok(stamp, position=position, source="ledger")
+
+
+def _is_refusal(text):
+    """A refusal record: a JSON result saying ok is false, or the host's disk line."""
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("{"):
+            try:
+                payload = json.loads(stripped)
+            except ValueError:
+                payload = None
+            if isinstance(payload, Mapping) and payload.get("ok") is False:
+                return True
+        if REFUSAL_RE.search(stripped):
+            return True
+    return False
 
 
 def _refusal_files(directory, now):
@@ -535,18 +572,22 @@ def _refusal_files(directory, now):
         return None
     stamps = []
     reason = ""
-    for path in sorted(directory.glob("review-*.err")):
+    try:
+        paths = sorted(directory.glob("review-*.err"))
+    except OSError:
+        return None
+    for path in paths:
         try:
-            age = now - path.stat().st_mtime
+            modified = path.stat().st_mtime
         except OSError:
-            return None
+            return None  # a record that vanished makes the count incomplete
+        if now - modified > REFUSAL_WINDOW:
+            continue
         text = _read_text(path, errors="strict")
         if text is None:
             return None  # an unreadable record makes the count incomplete
-        if age > REFUSAL_WINDOW:
-            continue
-        if "MiB free" in text or '"ok": false' in text:
-            stamps.append(path.stat().st_mtime)
+        if _is_refusal(text):
+            stamps.append(modified)
             lines = text.strip().splitlines()
             reason = lines[-1] if lines else "refusal"
     return stamps, reason
@@ -578,26 +619,30 @@ def _job_rows():
     return None
 
 
-def _job_enabled(needle):
-    """Enablement of the one job whose own name carries *needle*, or None."""
-    matches = []
-    for row in _job_rows() or []:
-        name = _clean(row.get("name") or row.get("id") or "").lower()
-        if needle in name:
-            matches.append(row)
+def _job_enabled(name):
+    """The validated enablement of the one job called *name*, or None."""
+    matches = [row for row in _job_rows() or []
+               if _clean(row.get("name") or row.get("id") or "") == name]
     if len(matches) != 1:
         return None
-    return bool(matches[0].get("enabled", not matches[0].get("disabled", False)))
+    enabled = matches[0].get("enabled")
+    return enabled if isinstance(enabled, bool) else None
 
 
 def collect_lane(now=None):
+    enabled = None
+    for name in LANE_JOBS:
+        enabled = _job_enabled(name)
+        if enabled is not None:
+            break
+    if enabled is None:
+        return _unknown("merge-lane job state unreadable")
+    if not enabled:
+        return {"status": "ok", "enabled": False, "source": "jobs.json"}  # suppressed, no log needed
     stamp = _log_stamp(_plugin_data() / "merge-lane.jsonl")
     if stamp is None:
         return _unknown("no readable merge-lane decision in the log")
-    enabled = _job_enabled("merge-lane")
-    if enabled is None:
-        return _unknown("merge-lane job state unreadable")
-    return _ok(stamp, enabled=enabled, source="merge-lane.jsonl")
+    return _ok(stamp, enabled=True, source="merge-lane.jsonl")
 
 
 def collect(now=None):
