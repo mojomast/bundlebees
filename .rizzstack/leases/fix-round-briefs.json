@@ -1,0 +1,46 @@
+{
+  "branch": "feat/fix-round-briefs",
+  "contract_id": "fix-round-briefs",
+  "contract_sha256": "128a3b8feac809ffa2982d6cde89b0647f5d329de1d5e324353e39b2c71a33ff",
+  "derived_from": {
+    "approved_at": "2026-12-07T07:20:51Z",
+    "approved_by": "Kyle: approved: fix-round-briefs 128a3b8feac809ffa2982d6cde89b0647f5d329de1d5e324353e39b2c71a33ff (RED c2bafdc23f1865e8b98ee8cf7217029b672305ac on red/fix-round-briefs-r3).",
+    "contract": ".rizzstack/contracts/128a3b8feac809ffa2982d6cde89b0647f5d329de1d5e324353e39b2c71a33ff.json"
+  },
+  "id": "fix-round-briefs",
+  "lease_version": "rizzstack.lease/1",
+  "review": {
+    "approved_at": "2026-12-07T07:20:51Z",
+    "approved_by": "Kyle: approved: fix-round-briefs 128a3b8feac809ffa2982d6cde89b0647f5d329de1d5e324353e39b2c71a33ff (RED c2bafdc23f1865e8b98ee8cf7217029b672305ac on red/fix-round-briefs-r3).",
+    "note": "contract_sha256 names the owner-approved frozen r3 contract for fix-round-briefs; scope and source_rev are its verbatim scope. source_rev c2bafdc23f1865e8b98ee8cf7217029b672305ac is the RED on red/fix-round-briefs-r3, 18 collected ids at it (coordinator run: 18 tests, 6 failures, 0 errors; 12 regression ids pass). The r3 frozen contract supersedes r2 9fb925ac, which never merged, so the r2 contract file is dropped from this PR as the owner's OR-0206 line directs; no history is rewritten. Timestamps here record the FREEZE time. The slice branch feat/fix-round-briefs is brought to descend from the r3 RED by a normal merge.",
+    "status": "frozen"
+  },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/contract.py",
+      "bundlebees_plugin/revision.py",
+      "bundlebees_plugin/cli.py"
+    ],
+    "prohibited": [
+      "CHANGELOG.md",
+      ".rizzstack/**",
+      ".github/**",
+      "slop-baseline.json",
+      "bundlebees_plugin/leases.py",
+      "bundlebees_plugin/sandbox.py"
+    ],
+    "read_only": [
+      "pyproject.toml",
+      "tests/test_verify_frozen_pin.py",
+      "tests/test_brief_schema_drift.py",
+      "bundlebees_plugin/schemas/rizzstack-brief.schema.json",
+      "bundlebees_plugin/rizzstack_validators.py"
+    ],
+    "test_files": [
+      "tests/test_fix_round_briefs.py"
+    ]
+  },
+  "slice": "fix-round-briefs",
+  "source_rev": "c2bafdc23f1865e8b98ee8cf7217029b672305ac",
+  "verify_sha": "c2bafdc23f1865e8b98ee8cf7217029b672305ac"
+}
