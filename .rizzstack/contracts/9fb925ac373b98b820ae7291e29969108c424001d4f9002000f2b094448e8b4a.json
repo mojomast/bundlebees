@@ -165,10 +165,10 @@
   "review": {
     "status": "approved",
     "approved_by": "Kyle: approved: fix-round-briefs 9fb925ac373b98b820ae7291e29969108c424001d4f9002000f2b094448e8b4a (RED 0ac71f2e3257b2cbaac2b4edf4e3bef532562f58 on red/fix-round-briefs-r2).",
-    "approved_at": "2026-12-07T06:22:33Z",
+    "approved_at": "2026-12-07T06:26:06Z",
     "contract_sha256": "9fb925ac373b98b820ae7291e29969108c424001d4f9002000f2b094448e8b4a",
     "test_collection": {
-      "manifest_sha256": "bd5c6f1da8a21aa529eaafdd229da35db62216ff00910dee02c96eec7ddbdaab",
+      "manifest_sha256": "9cee0c802acd0ef93a78ecd6aa9f8132dc939dfd44cb037f1cf3168aeca9e489",
       "content_sha256": "45f603cadc5dc74821f304d5f13e14a48e81b43fa854a7c008b0f33a35788282",
       "source_rev": "0ac71f2e3257b2cbaac2b4edf4e3bef532562f58",
       "collected": 17
