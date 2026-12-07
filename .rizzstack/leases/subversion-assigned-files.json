@@ -1,18 +1,18 @@
 {
-  "branch": "feat/subversion-assigned-files-r1",
+  "branch": "feat/subversion-assigned-files-r2",
   "contract_id": "subversion-assigned-files",
-  "contract_sha256": "b5e5f5282d218fc7848f49706a7bb6cb17ae7f49afa96aab2fa47632006caf21",
+  "contract_sha256": "80821205e10bfe7a5da0bf8c42d47854d021c7df894bb668b8dd8d644c7a8324",
   "derived_from": {
-    "approved_at": "2026-12-07T17:02:04Z",
-    "approved_by": "Kyle (owner) typed: approved: subversion-assigned-files b5e5f5282d218fc7848f49706a7bb6cb17ae7f49afa96aab2fa47632006caf21 (RED 2307abbfcbd276d7fce704ab93fc690ab6e0ed4d on red/subversion-assigned-files-r1).",
-    "contract": ".rizzstack/contracts/b5e5f5282d218fc7848f49706a7bb6cb17ae7f49afa96aab2fa47632006caf21.json"
+    "approved_at": "2026-12-07T17:54:47Z",
+    "approved_by": "Kyle (owner) typed: approved: subversion-assigned-files 80821205e10bfe7a5da0bf8c42d47854d021c7df894bb668b8dd8d644c7a8324 (RED 32d7be3587a4a6e5fc2026c0cd9beb012965381b on red/subversion-assigned-files-r2).",
+    "contract": ".rizzstack/contracts/80821205e10bfe7a5da0bf8c42d47854d021c7df894bb668b8dd8d644c7a8324.json"
   },
   "id": "subversion-assigned-files",
   "lease_version": "rizzstack.lease/1",
   "review": {
-    "approved_at": "2026-12-07T17:02:04Z",
-    "approved_by": "Kyle (owner) typed: approved: subversion-assigned-files b5e5f5282d218fc7848f49706a7bb6cb17ae7f49afa96aab2fa47632006caf21 (RED 2307abbfcbd276d7fce704ab93fc690ab6e0ed4d on red/subversion-assigned-files-r1).",
-    "note": "contract_sha256 names the owner-approved frozen contract. source_rev 2307abbfcbd276d7fce704ab93fc690ab6e0ed4d is the RED on red/subversion-assigned-files-r1, ONE tests-only commit whose parent is main 71cb9147, 12 collected ids. The slice branch is feat/subversion-assigned-files-r1, created at the RED so a worker starts from a branch that descends from main and carries only the frozen test file. This contract exists to state the owner's rule that added lines in a file the contract assigns are not subversion - it unblocks owner-comment-approvals r6, whose lease adds lines to .github/scripts/lease_tamper.py.",
+    "approved_at": "2026-12-07T17:54:47Z",
+    "approved_by": "Kyle (owner) typed: approved: subversion-assigned-files 80821205e10bfe7a5da0bf8c42d47854d021c7df894bb668b8dd8d644c7a8324 (RED 32d7be3587a4a6e5fc2026c0cd9beb012965381b on red/subversion-assigned-files-r2).",
+    "note": "contract_sha256 names the owner-approved r2. source_rev 32d7be3587a4a6e5fc2026c0cd9beb012965381b is the RED on red/subversion-assigned-files-r2, ONE tests-only commit whose parent is main 71cb9147, 16 collected ids. r2 answers the host's #390 blocker: sanctioning a path from a contract embedded in the record's brief now requires that contract and its lease on the trusted branch, and a negative test covers a self-consistent contract without that binding. r2 replaces r1 80821205's predecessor b5e5f528, which was frozen on this PR but never merged. The slice branch is feat/subversion-assigned-files-r2, created at the RED.",
     "status": "frozen"
   },
   "scope": {
@@ -46,6 +46,6 @@
       "tests/test_subversion_assigned_files.py"
     ]
   },
-  "source_rev": "2307abbfcbd276d7fce704ab93fc690ab6e0ed4d",
-  "verify_sha": "2307abbfcbd276d7fce704ab93fc690ab6e0ed4d"
+  "source_rev": "32d7be3587a4a6e5fc2026c0cd9beb012965381b",
+  "verify_sha": "32d7be3587a4a6e5fc2026c0cd9beb012965381b"
 }
