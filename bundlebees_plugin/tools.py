@@ -698,6 +698,21 @@ _FIX_BRIEF_LIMIT = (
 )
 
 
+def _cut_inside_long_number(raw: str) -> bool:
+    """A decoder-limit failure that a completion fixes: proved by finding one json.loads accepts."""
+    stack = _prefix_stack(raw)
+    if stack is None:
+        return False
+    closers = "".join("}" if opener == "{" else "]" for opener in reversed(stack))
+    for rest in ("", "0", ".0"):
+        try:
+            json.loads(raw + rest + closers)
+        except (ValueError, RecursionError):
+            continue
+        return True
+    return False
+
+
 def _brief_decode_error(raw: str, exc: json.JSONDecodeError) -> str:
     """Where a brief string stopped parsing, and whether it looks cut off."""
     received = len(raw)
@@ -775,19 +790,24 @@ def _value_end(text: str, i: int) -> int | None:
 
 def _is_json_prefix(text: str) -> bool:
     """True when text is a proper prefix of some text json.loads accepts (text itself must not parse)."""
+    return _prefix_stack(text) is not None
+
+
+def _prefix_stack(text: str) -> list[str] | None:
+    """The open containers when text is a grammatical proper prefix of JSON, else None."""
     stack: list[str] = []
     expect, i, n = "value", 0, len(text)
     while True:
         while i < n and text[i] in _WS:
             i += 1
         if i == n:
-            return expect != "end"
+            return stack if expect != "end" else None
         step = _STEPS[expect](text, i, stack)
         if step is None:
-            return False
+            return None
         expect, i = step
         if i == _EOF:
-            return True
+            return stack
 
 
 def _after_value(stack):
@@ -862,9 +882,16 @@ def _gate(
             parsed = json.loads(raw)
         except json.JSONDecodeError as exc:
             return _err("brief_invalid", _brief_decode_error(raw, exc), _FIX_BRIEF_TEXT)
-        except (RecursionError, ValueError):
+        except (RecursionError, ValueError) as exc:
             # A decoder limit (nesting depth or integer length), not a syntax error: no
-            # position is known and nothing suggests the string was cut off.
+            # position is known. It is a truncation only when a completion is accepted.
+            if isinstance(exc, ValueError) and _cut_inside_long_number(raw):
+                return _err(
+                    "brief_invalid",
+                    f"brief JSON ends early inside a long number; {len(raw)} chars received; "
+                    "the argument was likely truncated",
+                    _FIX_BRIEF_TEXT,
+                )
             return _err(
                 "brief_invalid",
                 f"brief JSON exceeds a decoder limit (nesting depth or integer length); {len(raw)} chars received",
