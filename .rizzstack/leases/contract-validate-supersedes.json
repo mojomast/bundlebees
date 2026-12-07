@@ -1,0 +1,40 @@
+{
+  "branch": "feat/contract-validate-supersedes-r2",
+  "contract_id": "contract-validate-supersedes",
+  "contract_sha256": "463aa9f74476c07020279697fadadd1d0f2f46352f017827c171ea33882d6c5d",
+  "derived_from": {
+    "approved_at": "2026-12-07T14:32:12Z",
+    "approved_by": "Kyle: approved: contract-validate-supersedes 463aa9f74476c07020279697fadadd1d0f2f46352f017827c171ea33882d6c5d (RED 2dd19d24860c492073e3a89503e61371c5f45cbc on red/contract-validate-supersedes-r2).",
+    "contract": ".rizzstack/contracts/463aa9f74476c07020279697fadadd1d0f2f46352f017827c171ea33882d6c5d.json"
+  },
+  "id": "contract-validate-supersedes",
+  "lease_version": "rizzstack.lease/1",
+  "review": {
+    "approved_at": "2026-12-07T14:32:12Z",
+    "approved_by": "Kyle: approved: contract-validate-supersedes 463aa9f74476c07020279697fadadd1d0f2f46352f017827c171ea33882d6c5d (RED 2dd19d24860c492073e3a89503e61371c5f45cbc on red/contract-validate-supersedes-r2).",
+    "note": "contract_sha256 names the owner-approved frozen contract (r2b). source_rev 2dd19d24860c492073e3a89503e61371c5f45cbc is the RED on red/contract-validate-supersedes-r2, ONE tests-only commit whose parent is main 4d365ebb, 6 collected ids. r2b replaces r1 1c952401, which was frozen on this PR but never merged, and the coordinator's own r2 draft 2c845044 which the owner did not approve; supersedes stays empty because nothing is being replaced on main. The slice branch is feat/contract-validate-supersedes-r2, created at this RED (2dd19d24) so a worker starts from a branch that descends from main 4d365ebb and carries only the frozen test file. feat/contract-validate-supersedes sits at r1's RED cb56a48c and is left untouched: merging this RED into it would carry r1's commits over the frozen test file.",
+    "status": "frozen"
+  },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/contract.py",
+      "bundlebees_plugin/acdd_cli.py"
+    ],
+    "prohibited": [
+      ".rizzstack/**",
+      "CHANGELOG.md",
+      "plugin.yaml",
+      "tests/test_cli_acdd.py"
+    ],
+    "read_only": [
+      "docs/ACDD.md",
+      "bundlebees_plugin/tdd.py"
+    ],
+    "test_files": [
+      "tests/test_contract_validate_supersedes.py"
+    ]
+  },
+  "slice": "contract-validate-supersedes",
+  "source_rev": "2dd19d24860c492073e3a89503e61371c5f45cbc",
+  "verify_sha": "2dd19d24860c492073e3a89503e61371c5f45cbc"
+}
