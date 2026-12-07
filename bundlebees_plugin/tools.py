@@ -698,19 +698,42 @@ _FIX_BRIEF_LIMIT = (
 )
 
 
-def _cut_inside_long_number(raw: str) -> bool:
-    """A decoder-limit failure that a completion fixes: proved by finding one json.loads accepts."""
+def _completions(raw: str) -> list[str]:
+    """Candidate completions of a grammatical proper prefix: a number ending plus the closers."""
     stack = _prefix_stack(raw)
     if stack is None:
-        return False
+        return []
     closers = "".join("}" if opener == "{" else "]" for opener in reversed(stack))
-    for rest in ("", "0", ".0"):
+    return [raw + rest + closers for rest in ("", "0", ".0")]
+
+
+def _decode_brief_string(raw: str) -> tuple[Any, str | None, str]:
+    """Decode a brief string: (value, None, "") or (None, error, fix).
+
+    Every json.loads here runs in this one frame, so a completion probe meets exactly
+    the nesting limit the brief itself met. A decoder-limit ValueError is a likely
+    truncation only when some completion parses under the same limits.
+    """
+    try:
+        return json.loads(raw), None, ""
+    except json.JSONDecodeError as exc:
+        return None, _brief_decode_error(raw, exc), _FIX_BRIEF_TEXT
+    except RecursionError:
+        return None, _brief_limit_error(raw), _FIX_BRIEF_LIMIT
+    except ValueError:
+        pass
+    for candidate in _completions(raw):
         try:
-            json.loads(raw + rest + closers)
+            json.loads(candidate)
         except (ValueError, RecursionError):
             continue
-        return True
-    return False
+        return None, (f"brief JSON ends early inside a long number; {len(raw)} chars received; "
+                      "the argument was likely truncated"), _FIX_BRIEF_TEXT
+    return None, _brief_limit_error(raw), _FIX_BRIEF_LIMIT
+
+
+def _brief_limit_error(raw: str) -> str:
+    return f"brief JSON exceeds a decoder limit (nesting depth or integer length); {len(raw)} chars received"
 
 
 def _brief_decode_error(raw: str, exc: json.JSONDecodeError) -> str:
@@ -878,25 +901,9 @@ def _gate(
     if isinstance(raw, str):
         if not raw.strip():
             return _err("brief_invalid", "brief is an empty string", _FIX_BRIEF_TEXT)
-        try:
-            parsed = json.loads(raw)
-        except json.JSONDecodeError as exc:
-            return _err("brief_invalid", _brief_decode_error(raw, exc), _FIX_BRIEF_TEXT)
-        except (RecursionError, ValueError) as exc:
-            # A decoder limit (nesting depth or integer length), not a syntax error: no
-            # position is known. It is a truncation only when a completion is accepted.
-            if isinstance(exc, ValueError) and _cut_inside_long_number(raw):
-                return _err(
-                    "brief_invalid",
-                    f"brief JSON ends early inside a long number; {len(raw)} chars received; "
-                    "the argument was likely truncated",
-                    _FIX_BRIEF_TEXT,
-                )
-            return _err(
-                "brief_invalid",
-                f"brief JSON exceeds a decoder limit (nesting depth or integer length); {len(raw)} chars received",
-                _FIX_BRIEF_LIMIT,
-            )
+        parsed, error, fix = _decode_brief_string(raw)
+        if error is not None:
+            return _err("brief_invalid", error, fix)
     else:
         parsed = raw
     if not isinstance(parsed, Mapping):
