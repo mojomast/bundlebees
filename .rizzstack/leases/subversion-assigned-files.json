@@ -15,6 +15,37 @@
     "note": "contract_sha256 names the owner-approved frozen contract. source_rev 2307abbfcbd276d7fce704ab93fc690ab6e0ed4d is the RED on red/subversion-assigned-files-r1, ONE tests-only commit whose parent is main 71cb9147, 12 collected ids. The slice branch is feat/subversion-assigned-files-r1, created at the RED so a worker starts from a branch that descends from main and carries only the frozen test file. This contract exists to state the owner's rule that added lines in a file the contract assigns are not subversion - it unblocks owner-comment-approvals r6, whose lease adds lines to .github/scripts/lease_tamper.py.",
     "status": "frozen"
   },
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/subversion_scan.py",
+      "bundlebees_plugin/verify_local.py",
+      "bundlebees_plugin/acdd_cli.py",
+      "bundlebees_plugin/cli.py"
+    ],
+    "prohibited": [
+      ".rizzstack/**",
+      "CHANGELOG.md",
+      "plugin.yaml",
+      "bundlebees_plugin/security.py",
+      "bundlebees_plugin/contract.py",
+      "tests/test_subversion_scan.py",
+      "tests/test_subversion_scan_v2.py",
+      "tests/test_subversion_base_subtraction.py",
+      "tests/test_verify_cli_subversion.py",
+      "tests/test_verify_subversion_false_positives.py",
+      "tests/test_verify_subversion_fragment.py",
+      "tests/test_verify_subversion_no_weakening.py",
+      "tests/test_subversion_subtracted_record.py"
+    ],
+    "read_only": [
+      "bundlebees_plugin/contract.py",
+      "bundlebees_plugin/risk.py",
+      "docs/ACDD.md"
+    ],
+    "test_files": [
+      "tests/test_subversion_assigned_files.py"
+    ]
+  },
   "source_rev": "2307abbfcbd276d7fce704ab93fc690ab6e0ed4d",
   "verify_sha": "2307abbfcbd276d7fce704ab93fc690ab6e0ed4d"
 }
