@@ -1,0 +1,123 @@
+{
+  "contract_version": "acdd/1",
+  "id": "orbit-report-isolation",
+  "title": "a signed report gets its own directory and an Orbit dependency reason, never a bare assert",
+  "outcome": {
+    "summary": "A signed acceptance report can be written to a caller-chosen directory, so two runs never share one report path; and the Orbit ACDD verifier's absence is returned as a named reason a test can turn into a skip or an error, so a cold runner without an orbitdesktop checkout never fails an assertion about the environment.",
+    "observable_behavior": [
+      "tdd report --report-dir writes the report into the named directory",
+      "without --report-dir the report still lands in <state-dir>/reports",
+      "two runs naming different directories never share one report path",
+      "orbit_dependency_reason returns a plain reason when no checkout is named and an empty string when one carries the verifier"
+    ]
+  },
+  "interfaces": [
+    {
+      "change": "add",
+      "kind": "function",
+      "name": "bundlebees_plugin.tdd.report_directory",
+      "notes": "report_directory(state_dir, report_dir=None) -> Path. With no override it returns <state_dir>/reports resolved, exactly what the writer used before. With an override it returns that directory resolved, so a caller can give one report its own path."
+    },
+    {
+      "change": "add",
+      "kind": "function",
+      "name": "bundlebees_plugin.tdd.orbit_dependency_reason",
+      "notes": "orbit_dependency_reason(env=None) -> str. Reads ORBIT_ACDD_SRC (default: os.environ), returns an empty string when the named checkout carries server/acdd-evidence.mjs, and otherwise a plain sentence naming what is missing. No assertion, no exception: the caller decides between skip and error."
+    },
+    {
+      "change": "modify",
+      "kind": "function",
+      "name": "bundlebees_plugin.tdd.write_report",
+      "notes": "Gains an optional report_dir keyword; the directory is created private (0700) and the file written 0600 atomically exactly as before, so the isolation does not weaken the file modes. Positional callers are unchanged."
+    },
+    {
+      "change": "modify",
+      "kind": "cli",
+      "name": "hermes bundlebees tdd report",
+      "notes": "Gains --report-dir, forwarded to write_report. Without it, output and exit code are unchanged."
+    }
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-001",
+      "regression": false,
+      "verification": "test",
+      "statement": "A caller-supplied report directory is honoured by the writer, and the written report carries the contract id.",
+      "tests": ["tests/test_report_isolation.py::test_a_report_directory_override_is_honoured_by_the_writer"]
+    },
+    {
+      "id": "AC-002",
+      "regression": false,
+      "verification": "test",
+      "statement": "The default report directory is unchanged: <state-dir>/reports, resolved, and the writer still uses it with no override.",
+      "tests": ["tests/test_report_isolation.py::test_the_default_report_directory_is_unchanged"]
+    },
+    {
+      "id": "AC-003",
+      "regression": false,
+      "verification": "test",
+      "statement": "Two reports written with two different directories never share a directory, and both keep the contract-id file name.",
+      "tests": ["tests/test_report_isolation.py::test_two_reports_never_share_one_directory"]
+    },
+    {
+      "id": "AC-004",
+      "regression": false,
+      "verification": "test",
+      "statement": "`tdd report --report-dir` exits 0 and writes the signed report into the named directory.",
+      "tests": ["tests/test_report_isolation.py::test_the_cli_writes_the_report_to_the_named_directory"]
+    },
+    {
+      "id": "AC-005",
+      "regression": false,
+      "verification": "test",
+      "statement": "A missing Orbit dependency is a named, non-empty reason that does not speak in assertions.",
+      "tests": ["tests/test_report_isolation.py::test_a_missing_orbit_dependency_is_a_named_reason_not_an_assertion"]
+    },
+    {
+      "id": "AC-006",
+      "regression": false,
+      "verification": "test",
+      "statement": "The dependency reason is empty when a checkout carrying server/acdd-evidence.mjs is named.",
+      "tests": ["tests/test_report_isolation.py::test_the_orbit_dependency_reason_is_empty_when_a_checkout_is_named"]
+    }
+  ],
+  "scope": {
+    "assigned_files": ["bundlebees_plugin/tdd.py", "bundlebees_plugin/acdd_cli.py"],
+    "test_files": ["tests/test_report_isolation.py"],
+    "prohibited": [".rizzstack/**", "CHANGELOG.md", "plugin.yaml", "tests/test_signed_report.py", "tests/test_orbit_roundtrip.py"],
+    "read_only": ["tests/test_signed_report.py", "tests/test_orbit_roundtrip.py", "docs/ACDD.md"]
+  },
+  "source_rev": "3b604db589686b6391b2ed3c37f539d80518c286",
+  "tdd": {"applicable": true, "test_first": true},
+  "verification": {
+    "commands": ["env -u PYTHONPATH python3 -m pytest -q -p no:cacheprovider tests/test_report_isolation.py tests/test_signed_report.py"],
+    "independent": true,
+    "integration": false
+  },
+  "evidence_required": ["red", "green", "review"],
+  "authorization": {
+    "human_gates": ["merge", "tag", "release", "deploy", "publish"],
+    "not_authorized": ["merge", "tag", "release", "deploy", "publish", "restart", "force-push", "branch deletion", "edit approved tests"]
+  },
+  "risk": {
+    "blast_radius": "the signed-report writer and the tdd report subcommand. verify, dispatch, freeze and the evidence store are untouched; the file modes (0700 directory, 0600 file, atomic replace) are preserved by the new directory argument.",
+    "reasons": ["source path outside docs/ and tests/ (path floor medium)", "a wrong report directory would put a signed artifact somewhere its reader does not look"],
+    "tier": "medium"
+  },
+  "supersedes": [],
+  "targets": [
+    {
+      "repo": "mojomast/bundlebees",
+      "base": "4d365ebb7e8725ef026db81becb44b45a0e6515b",
+      "red": "3b604db589686b6391b2ed3c37f539d80518c286",
+      "red_branch": "red/orbit-report-isolation-r1"
+    }
+  ],
+  "notes": [
+    "6 collected ids from 6 test functions; every id is cited exactly once.",
+    "Split at the RED 3b604db5: all 6 fail and 0 error. They fail because the helpers and the flag do not exist at the base, not because of the environment.",
+    "Rewiring the four flaky report/orbit tests to consume orbit_dependency_reason is deliberately OUT of this slice: those files are approved frozen tests, so editing them inside this contract would be test subversion. That rewiring needs its own contract whose test-file assignment permits it.",
+    "Prototype: report_directory, orbit_dependency_reason, the write_report keyword and --report-dir pass all 6 ids and slop-lint; the prototype stays local and is not pushed as slice code.",
+    "Environment note for reproducing the run on this host: the sandbox has no BUNDLEBEES_VERIFY_PYTHON, so the tests need it pointed at a venv outside the tests' sandbox to exercise the real verify path."
+  ]
+}
