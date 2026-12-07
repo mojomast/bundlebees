@@ -93,7 +93,7 @@ def _check():
 def test_a_supersedes_hash_present_at_the_revision_is_accepted(tmp_path):
     repo, rev = _repo(tmp_path)
     contract = acdd.validate_contract(_contract(rev, supersedes=[PREDECESSOR]))
-    assert _check()(contract, repo) in (None, {})
+    assert _check()(contract, repo)["resolved"] == [PREDECESSOR]
 
 
 def test_a_supersedes_hash_absent_at_the_revision_is_refused(tmp_path):
@@ -127,7 +127,7 @@ def test_a_file_only_in_the_working_tree_is_not_at_the_revision(tmp_path):
 def test_a_contract_without_supersedes_is_unchanged(tmp_path):
     repo, rev = _repo(tmp_path)
     contract = acdd.validate_contract(_contract(rev))
-    assert _check()(contract, repo) in (None, {})
+    assert _check()(contract, repo)["resolved"] == []
 
 
 def test_an_existing_contract_with_supersedes_still_validates(tmp_path):
