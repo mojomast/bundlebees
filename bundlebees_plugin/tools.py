@@ -698,38 +698,19 @@ _FIX_BRIEF_LIMIT = (
 )
 
 
-def _completions(raw: str) -> list[str]:
-    """Candidate completions of a grammatical proper prefix: a number ending plus the closers."""
+def _completions(raw: str):
+    """Candidate completions of a grammatical proper prefix, one at a time: a number ending plus the closers."""
     stack = _prefix_stack(raw)
     if stack is None:
-        return []
+        return
     closers = "".join("}" if opener == "{" else "]" for opener in reversed(stack))
-    return [raw + rest + closers for rest in ("", "0", ".0")]
+    for rest in ("", "0", ".0"):
+        yield raw + rest + closers
 
 
-def _decode_brief_string(raw: str) -> tuple[Any, str | None, str]:
-    """Decode a brief string: (value, None, "") or (None, error, fix).
-
-    Every json.loads here runs in this one frame, so a completion probe meets exactly
-    the nesting limit the brief itself met. A decoder-limit ValueError is a likely
-    truncation only when some completion parses under the same limits.
-    """
-    try:
-        return json.loads(raw), None, ""
-    except json.JSONDecodeError as exc:
-        return None, _brief_decode_error(raw, exc), _FIX_BRIEF_TEXT
-    except RecursionError:
-        return None, _brief_limit_error(raw), _FIX_BRIEF_LIMIT
-    except ValueError:
-        pass
-    for candidate in _completions(raw):
-        try:
-            json.loads(candidate)
-        except (ValueError, RecursionError):
-            continue
-        return None, (f"brief JSON ends early inside a long number; {len(raw)} chars received; "
-                      "the argument was likely truncated"), _FIX_BRIEF_TEXT
-    return None, _brief_limit_error(raw), _FIX_BRIEF_LIMIT
+def _brief_truncated_error(raw: str) -> str:
+    return (f"brief JSON ends early inside a long number; {len(raw)} chars received; "
+            "the argument was likely truncated")
 
 
 def _brief_limit_error(raw: str) -> str:
@@ -901,9 +882,22 @@ def _gate(
     if isinstance(raw, str):
         if not raw.strip():
             return _err("brief_invalid", "brief is an empty string", _FIX_BRIEF_TEXT)
-        parsed, error, fix = _decode_brief_string(raw)
-        if error is not None:
-            return _err("brief_invalid", error, fix)
+        # Both json.loads calls stay in this frame: the brief keeps the nesting limit it had
+        # before this slice, and a completion probe meets exactly that same limit.
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            return _err("brief_invalid", _brief_decode_error(raw, exc), _FIX_BRIEF_TEXT)
+        except RecursionError:
+            return _err("brief_invalid", _brief_limit_error(raw), _FIX_BRIEF_LIMIT)
+        except ValueError:
+            for candidate in _completions(raw):  # a suspended generator adds no frame to json.loads
+                try:
+                    json.loads(candidate)
+                except (ValueError, RecursionError):
+                    continue
+                return _err("brief_invalid", _brief_truncated_error(raw), _FIX_BRIEF_TEXT)
+            return _err("brief_invalid", _brief_limit_error(raw), _FIX_BRIEF_LIMIT)
     else:
         parsed = raw
     if not isinstance(parsed, Mapping):
