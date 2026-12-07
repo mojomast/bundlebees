@@ -1,0 +1,20 @@
+{
+  "branch": "feat/subversion-assigned-files-r1",
+  "contract_id": "subversion-assigned-files",
+  "contract_sha256": "b5e5f5282d218fc7848f49706a7bb6cb17ae7f49afa96aab2fa47632006caf21",
+  "derived_from": {
+    "approved_at": "2026-12-07T17:02:04Z",
+    "approved_by": "Kyle (owner) typed: approved: subversion-assigned-files b5e5f5282d218fc7848f49706a7bb6cb17ae7f49afa96aab2fa47632006caf21 (RED 2307abbfcbd276d7fce704ab93fc690ab6e0ed4d on red/subversion-assigned-files-r1).",
+    "contract": ".rizzstack/contracts/b5e5f5282d218fc7848f49706a7bb6cb17ae7f49afa96aab2fa47632006caf21.json"
+  },
+  "id": "subversion-assigned-files",
+  "lease_version": "rizzstack.lease/1",
+  "review": {
+    "approved_at": "2026-12-07T17:02:04Z",
+    "approved_by": "Kyle (owner) typed: approved: subversion-assigned-files b5e5f5282d218fc7848f49706a7bb6cb17ae7f49afa96aab2fa47632006caf21 (RED 2307abbfcbd276d7fce704ab93fc690ab6e0ed4d on red/subversion-assigned-files-r1).",
+    "note": "contract_sha256 names the owner-approved frozen contract. source_rev 2307abbfcbd276d7fce704ab93fc690ab6e0ed4d is the RED on red/subversion-assigned-files-r1, ONE tests-only commit whose parent is main 71cb9147, 12 collected ids. The slice branch is feat/subversion-assigned-files-r1, created at the RED so a worker starts from a branch that descends from main and carries only the frozen test file. This contract exists to state the owner's rule that added lines in a file the contract assigns are not subversion - it unblocks owner-comment-approvals r6, whose lease adds lines to .github/scripts/lease_tamper.py.",
+    "status": "frozen"
+  },
+  "source_rev": "2307abbfcbd276d7fce704ab93fc690ab6e0ed4d",
+  "verify_sha": "2307abbfcbd276d7fce704ab93fc690ab6e0ed4d"
+}
