@@ -304,6 +304,7 @@ def add_parsers(subparsers: Any) -> None:
     contract_sub = contract_cmd.add_subparsers(dest="contract_command", required=True)
     validate = contract_sub.add_parser("validate", help="Check a contract against the schema and the ACDD checks.")
     validate.add_argument("path", help="Contract JSON file.")
+    validate.add_argument("--workdir", default=None, help="Git repository whose HEAD is validated (default: cwd).")
     freeze = contract_sub.add_parser("freeze", help="Approve a contract and bind it to its sha256.")
     freeze.add_argument("path", help="Contract JSON file.")
     freeze.add_argument("--approved-by", required=True, help="Who approved the contract.")
@@ -353,13 +354,16 @@ def cmd_contract(ctx: Any, args: Any) -> int:
     data = load_contract_file(getattr(args, "path", None))
     sub = getattr(args, "contract_command", None)
     if sub == "validate":
+        workdir = Path(str(getattr(args, "workdir", None) or Path.cwd())).expanduser().resolve()
         try:
             validated = acdd.validate_contract(data)
+            supersedes = acdd.check_supersedes_at_revision(validated, workdir)
         except acdd.ContractError as exc:
             raise _as_error(exc) from exc
         print("bundlebees contract")
         print(f"contract: {scrub(str(validated.get('id')))} valid")
         _print_hex("contract_sha256", acdd.contract_sha256(validated))
+        print(f"supersedes: {len(supersedes['resolved'])} predecessor(s) resolved")
         try:
             acdd.check_frozen(data)
             print("frozen: yes")
