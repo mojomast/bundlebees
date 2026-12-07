@@ -706,7 +706,7 @@ def _contract_file_at_revision(
     """
     entry_path = f"{_CONTRACT_DIR}/{predecessor}.json"
     listed = subprocess.run(
-        ["git", "-C", repo, "ls-tree", "-z", revision, "--", entry_path],
+        ["git", "-C", repo, "ls-tree", "-z", "--full-tree", revision, "--", entry_path],
         capture_output=True,
         text=True,
         env=env,
