@@ -1,18 +1,18 @@
 {
   "branch": "feat/contract-validate-supersedes",
   "contract_id": "contract-validate-supersedes",
-  "contract_sha256": "1c9524019ab0dd2bfbea7a45df592102cd72ff67c8e65d6a9ab1ff7351481ff9",
+  "contract_sha256": "463aa9f74476c07020279697fadadd1d0f2f46352f017827c171ea33882d6c5d",
   "derived_from": {
-    "approved_at": "2026-12-07T13:53:35Z",
-    "approved_by": "Kyle: approved: contract-validate-supersedes 1c9524019ab0dd2bfbea7a45df592102cd72ff67c8e65d6a9ab1ff7351481ff9 (RED cb56a48c1bd8154a7b34d142fe2bb46c536ee082 on red/contract-validate-supersedes-r1).",
-    "contract": ".rizzstack/contracts/1c9524019ab0dd2bfbea7a45df592102cd72ff67c8e65d6a9ab1ff7351481ff9.json"
+    "approved_at": "2026-12-07T14:32:12Z",
+    "approved_by": "Kyle: approved: contract-validate-supersedes 463aa9f74476c07020279697fadadd1d0f2f46352f017827c171ea33882d6c5d (RED 2dd19d24860c492073e3a89503e61371c5f45cbc on red/contract-validate-supersedes-r2).",
+    "contract": ".rizzstack/contracts/463aa9f74476c07020279697fadadd1d0f2f46352f017827c171ea33882d6c5d.json"
   },
   "id": "contract-validate-supersedes",
   "lease_version": "rizzstack.lease/1",
   "review": {
-    "approved_at": "2026-12-07T13:53:35Z",
-    "approved_by": "Kyle: approved: contract-validate-supersedes 1c9524019ab0dd2bfbea7a45df592102cd72ff67c8e65d6a9ab1ff7351481ff9 (RED cb56a48c1bd8154a7b34d142fe2bb46c536ee082 on red/contract-validate-supersedes-r1).",
-    "note": "contract_sha256 names the owner-approved frozen contract. source_rev cb56a48c1bd8154a7b34d142fe2bb46c536ee082 is the RED on red/contract-validate-supersedes-r1, two tests-only commits off main 4d365ebb, 6 collected ids (coordinator run: 6 tests, 5 failures, 0 errors, 1 passing regression). Slice branch feat/contract-validate-supersedes is created at that RED and carries nothing else. Timestamps record the FREEZE time.",
+    "approved_at": "2026-12-07T14:32:12Z",
+    "approved_by": "Kyle: approved: contract-validate-supersedes 463aa9f74476c07020279697fadadd1d0f2f46352f017827c171ea33882d6c5d (RED 2dd19d24860c492073e3a89503e61371c5f45cbc on red/contract-validate-supersedes-r2).",
+    "note": "contract_sha256 names the owner-approved frozen contract (r2b). source_rev 2dd19d24860c492073e3a89503e61371c5f45cbc is the RED on red/contract-validate-supersedes-r2, ONE tests-only commit whose parent is main 4d365ebb, 6 collected ids. r2b replaces r1 1c952401, which was frozen on this PR but never merged, and the coordinator's own r2 draft 2c845044 which the owner did not approve; supersedes stays empty because nothing is being replaced on main.",
     "status": "frozen"
   },
   "scope": {
@@ -35,6 +35,6 @@
     ]
   },
   "slice": "contract-validate-supersedes",
-  "source_rev": "cb56a48c1bd8154a7b34d142fe2bb46c536ee082",
-  "verify_sha": "cb56a48c1bd8154a7b34d142fe2bb46c536ee082"
+  "source_rev": "2dd19d24860c492073e3a89503e61371c5f45cbc",
+  "verify_sha": "2dd19d24860c492073e3a89503e61371c5f45cbc"
 }
