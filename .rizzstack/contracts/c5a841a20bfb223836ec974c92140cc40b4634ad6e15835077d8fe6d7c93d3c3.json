@@ -1,0 +1,144 @@
+{
+  "contract_version": "acdd/1",
+  "id": "claim-lock-cloexec",
+  "title": "a claim lock a child cannot inherit, and a hung helper that cannot hold it",
+  "outcome": {
+    "summary": "A claim lock is opened close-on-exec and every child started inside the write window loses the descriptor, so a hung helper (a credential helper after a push) can no longer keep the claim after the parent finished and silently block every later writer.",
+    "observable_behavior": [
+      "a held claim still excludes a second writer",
+      "the claim descriptor carries FD_CLOEXEC",
+      "a child left running after the parent releases does not hold the claim",
+      "a hung helper started in the window is reported and the parent still releases"
+    ]
+  },
+  "interfaces": [
+    {
+      "change": "add",
+      "kind": "function",
+      "name": "bundlebees_plugin.leases.claim_lock",
+      "notes": "claim_lock(path) is a context manager that opens the claim with O_CLOEXEC, takes an exclusive flock (non-blocking, refusing a live holder), yields the descriptor, and releases on exit. It must not widen the lock: a genuinely live writer is still refused."
+    },
+    {
+      "change": "modify",
+      "kind": "module",
+      "name": "bundlebees_plugin/coordinator_lock.py",
+      "notes": "Where the lane helpers live: the same close-on-exec discipline for every flock the coordinator takes around a write, and a post-release check that names an inheriting child instead of leaving the next writer to discover it."
+    }
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-001",
+      "regression": true,
+      "verification": "test",
+      "statement": "A held claim still refuses a second writer, so the fix does not make the lock permissive.",
+      "tests": [
+        "tests/test_claim_lock_cloexec.py::test_a_held_claim_excludes_a_second_writer"
+      ]
+    },
+    {
+      "id": "AC-002",
+      "regression": false,
+      "verification": "test",
+      "statement": "The claim descriptor carries FD_CLOEXEC.",
+      "tests": [
+        "tests/test_claim_lock_cloexec.py::test_the_claim_descriptor_is_close_on_exec"
+      ]
+    },
+    {
+      "id": "AC-003",
+      "regression": false,
+      "verification": "test",
+      "statement": "A child process left running after the parent releases does not hold the claim: the next writer acquires it.",
+      "tests": [
+        "tests/test_claim_lock_cloexec.py::test_a_child_left_running_does_not_hold_the_claim"
+      ]
+    },
+    {
+      "id": "AC-004",
+      "regression": false,
+      "verification": "test",
+      "statement": "A hung helper started inside the window does not prevent the parent from releasing the claim.",
+      "tests": [
+        "tests/test_claim_lock_cloexec.py::test_a_hung_helper_is_reported_and_the_parent_still_releases"
+      ]
+    }
+  ],
+  "scope": {
+    "assigned_files": [
+      "bundlebees_plugin/leases.py",
+      "bundlebees_plugin/coordinator_lock.py"
+    ],
+    "test_files": [
+      "tests/test_claim_lock_cloexec.py"
+    ],
+    "prohibited": [
+      ".rizzstack/**",
+      "CHANGELOG.md",
+      "plugin.yaml",
+      "tests/test_cli_acdd.py"
+    ],
+    "read_only": [
+      "docs/ACDD.md"
+    ]
+  },
+  "source_rev": "61353e0789ecd4ada10411aad9bd31501b6dc873",
+  "tdd": {
+    "applicable": true,
+    "test_first": true
+  },
+  "verification": {
+    "commands": [
+      "env -u PYTHONPATH python3 -m pytest -q -p no:cacheprovider tests/test_claim_lock_cloexec.py"
+    ],
+    "independent": true,
+    "integration": false
+  },
+  "evidence_required": [
+    "red",
+    "green",
+    "review"
+  ],
+  "authorization": {
+    "human_gates": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish"
+    ],
+    "not_authorized": [
+      "merge",
+      "tag",
+      "release",
+      "deploy",
+      "publish",
+      "restart",
+      "force-push",
+      "branch deletion",
+      "edit approved tests"
+    ]
+  },
+  "risk": {
+    "blast_radius": "the coordinator's claim lock and the lane helpers that wrap writes. A change here can only make a write wait or refuse; it cannot merge, deploy or dispatch. The danger is the opposite one: a lock made permissive lets two writers act on one wave.",
+    "reasons": [
+      "source path outside docs/ and tests/ (path floor medium)",
+      "a wrong release lets two writers act at once; a wrong acquisition blocks every lane"
+    ],
+    "tier": "medium"
+  },
+  "supersedes": [],
+  "targets": [
+    {
+      "repo": "mojomast/bundlebees",
+      "base": "4d365ebb7e8725ef026db81becb44b45a0e6515b",
+      "red": "61353e0789ecd4ada10411aad9bd31501b6dc873",
+      "red_branch": "red/claim-lock-cloexec-r1"
+    }
+  ],
+  "notes": [
+    "4 collected ids, every one cited once.",
+    "Split at the RED 61353e07: 4 failed, 0 errors. They fail because claim_lock does not exist at the base, not because of the environment.",
+    "AC-001 is the non-regression: the lock must still exclude a live holder, so a fix that simply drops the flock cannot pass this contract.",
+    "Drafted only. No freeze, no owner line, no dispatch. Card t_6be23986."
+  ]
+}
