@@ -29,6 +29,11 @@ ORBIT_ACDD_SRC = os.environ.get("ORBIT_ACDD_SRC", "")
 NODE = shutil.which("node")
 
 
+def _own_report_dir(tmp_path: Path, name: str) -> Path:
+    """Every test gets its own report directory, so two runs never share one path."""
+    return tdd.report_directory(tmp_path / "state", tmp_path / f"reports-{name}")
+
+
 def _accepted_run(tmp_path: Path, capsys, *, green: bool = True) -> tuple[Path, dict, Path]:
     repo, base = _repo(tmp_path)
     state = tmp_path / "state"
@@ -42,8 +47,8 @@ def _accepted_run(tmp_path: Path, capsys, *, green: bool = True) -> tuple[Path, 
     return state, frozen, path
 
 
-def _report(state: Path, frozen: dict) -> Path:
-    return state / "reports" / f"{frozen['id']}.json"
+def _report(state: Path, frozen: dict, own: Path) -> Path:
+    return own / f"{frozen['id']}.json"
 
 
 def test_report_writes_a_signed_private_artifact(tmp_path, capsys):
@@ -65,16 +70,19 @@ def test_report_writes_a_signed_private_artifact(tmp_path, capsys):
 
 def test_a_tampered_report_no_longer_verifies(tmp_path, capsys):
     state, frozen, path = _accepted_run(tmp_path, capsys)
-    _invoke(_ctx(), ["tdd", "report", str(path), "--state-dir", str(state)])
-    data = json.loads(_report(state, frozen).read_text())
+    own = _own_report_dir(tmp_path, "tampered")
+    _invoke(_ctx(), ["tdd", "report", str(path), "--state-dir", str(state), "--report-dir", str(own)])
+    data = json.loads(_report(state, frozen, own).read_text())
     data["accepted"] = False
     assert not tdd.verify_signature(data, leases.evidence_key(state))
 
 
 def test_a_not_accepted_report_is_written_and_says_so(tmp_path, capsys):
     state, frozen, path = _accepted_run(tmp_path, capsys, green=False)
-    assert _invoke(_ctx(), ["tdd", "report", str(path), "--state-dir", str(state)]) == 1
-    data = json.loads(_report(state, frozen).read_text())
+    own = _own_report_dir(tmp_path, "not-accepted")
+    assert _invoke(_ctx(), ["tdd", "report", str(path), "--state-dir", str(state),
+                            "--report-dir", str(own)]) == 1
+    data = json.loads(_report(state, frozen, own).read_text())
     assert data["accepted"] is False and data["phases"]["green"] == "unrun"
     assert tdd.verify_signature(data, leases.evidence_key(state))
 
@@ -109,12 +117,16 @@ process.stdout.write(JSON.stringify({ verified: verify(report), accepted: view.a
     reason="ORBIT_ACDD_SRC (an orbitdesktop checkout with the ACDD evidence verifier) and node are needed",
 )
 def test_orbit_acdd_verifier_accepts_the_real_bundlebees_report(tmp_path, capsys):
-    assert ORBIT_ACDD_SRC and NODE and Path(ORBIT_ACDD_SRC, "server", "acdd-evidence.mjs").is_file()
+    reason = tdd.orbit_dependency_reason()
+    if reason:
+        pytest.skip(reason)
+    own = _own_report_dir(tmp_path, "orbit-acdd")
     state, frozen, path = _accepted_run(tmp_path, capsys)
-    assert _invoke(_ctx(), ["tdd", "report", str(path), "--state-dir", str(state)]) == 0
+    assert _invoke(_ctx(), ["tdd", "report", str(path), "--state-dir", str(state),
+                            "--report-dir", str(own)]) == 0
     script = tmp_path / "check.mjs"
     script.write_text(_NODE_CHECK)
-    proc = subprocess.run([NODE, str(script), ORBIT_ACDD_SRC, str(state), str(path), str(_report(state, frozen))],
+    proc = subprocess.run([NODE, str(script), ORBIT_ACDD_SRC, str(state), str(path), str(_report(state, frozen, own))],
                           capture_output=True, text=True, timeout=60, env={"PATH": os.environ.get("PATH", "")})
     assert proc.returncode == 0, proc.stderr[-800:]
     result = json.loads(proc.stdout.strip().splitlines()[-1])

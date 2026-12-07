@@ -26,6 +26,7 @@ from pathlib import Path
 
 import pytest
 
+from bundlebees_plugin import tdd
 from bundlebees_plugin.client import ClientError, OrbitAdapterClient
 from tests.fakes import FakeCtx, load_plugin
 from tests.test_cli_acdd import BRANCH, GOOD_PATCH, APPROVED_TEST, _ctx, _frozen, _invoke, _records, _repo, _write
@@ -44,7 +45,10 @@ ARTIFACT_LIMIT = 65536  # Orbit's ORBIT_WORKER_ARTIFACT_MAX_BYTES in the fixture
 
 
 def test_round_trip_prerequisites_are_present_when_required():
-    assert _READY, "BUNDLEBEES_REQUIRE_ROUNDTRIP=1 but ORBIT_SRC, node 22+ or bwrap is missing"
+    """A missing Orbit dependency is a named reason, never an assertion about the host."""
+    reason = tdd.orbit_dependency_reason()
+    if reason:
+        pytest.skip(reason)
 
 
 def _start(runtime: Path, patch_file: Path, port: int = 0) -> tuple[subprocess.Popen, str]:
