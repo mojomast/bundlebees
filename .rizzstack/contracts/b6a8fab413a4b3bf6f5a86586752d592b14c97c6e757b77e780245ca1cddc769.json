@@ -1,0 +1,165 @@
+{
+ "acceptance_criteria": [
+  {
+   "id": "AC-001",
+   "regression": false,
+   "statement": "Assigning a secret-named target from a subscript read whose subscript is a quoted key does not trip the assignment rule: five shapes are exercised (a plain dict read, an attribute-qualified read, a header read, an environment read, and a config read); each line is reported as not secret-like and is returned unchanged by scrub.",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_subscript_read_of_a_secret_does_not_trip"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-002",
+   "regression": false,
+   "statement": "Passing a secret as a keyword argument or as a function default does not trip the assignment rule: a positional-plus-keyword call, an attribute-qualified call, a keyword-only default of None, and a call passing a bare identifier are each reported as not secret-like and returned unchanged by scrub.",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_secret_named_keyword_passing_does_not_trip"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-003",
+   "regression": true,
+   "statement": "The code-reference exemptions that already hold are unchanged: a call-qualified read, a get() call, a chained call, a self-target assignment, a dict literal that merely names the secret, a truthiness test and a typed annotation are all still reported as not secret-like.",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_existing_code_reference_exemptions_are_unchanged"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-004",
+   "regression": true,
+   "statement": "A quoted credential-shaped literal assigned to a secret-named target still trips as the assignment rule, and the scrub of that line no longer contains the literal value.",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_quoted_credential_literal_still_trips"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-005",
+   "regression": true,
+   "statement": "Unquoted credential-shaped literals still trip as the assignment rule: a tight-separator password literal, a whitespace-separated api-key literal carrying punctuation, and a 32-character mixed digit-and-letter literal.",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_unquoted_credential_literal_still_trips"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-006",
+   "regression": true,
+   "statement": "The tight-separator arm keeps its accepted residual risk: a bare identifier value written flush against a secret-named separator still trips as the assignment rule.",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_tight_separator_bare_identifier_literal_still_trips"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-007",
+   "regression": true,
+   "statement": "The standalone bearer rule is unchanged: a bearer line with a long token body is still reported as secret-like and its rule identity is bearer.",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_bearer_rule_is_unchanged"
+   ],
+   "verification": "test"
+  }
+ ],
+ "authorization": {
+  "human_gates": [
+   "merge",
+   "tag",
+   "release",
+   "deploy",
+   "publish"
+  ],
+  "not_authorized": [
+   "merge",
+   "tag",
+   "release",
+   "deploy",
+   "publish",
+   "restart",
+   "force-push",
+   "branch deletion",
+   "edit approved tests"
+  ]
+ },
+ "contract_version": "acdd/1",
+ "evidence_required": [
+  "red",
+  "green",
+  "review"
+ ],
+ "id": "secret-scan-code-ref-fp",
+ "interfaces": [
+  {
+   "change": "modify",
+   "kind": "module",
+   "name": "bundlebees_plugin.security",
+   "notes": "The assignment rule's unquoted value alternatives gain a code-reference exemption for runs that are a subscript read or a bracketed call argument, so that a value run ending in a closing bracket or parenthesis is treated as a reference rather than literal data. The two demonstrated false positives are a secret-named target assigned from a quoted dict, environment or header subscript, and a secret-named keyword argument or function default whose value is a bare identifier or dotted chain. Credential-shaped quoted literals, unquoted literals (including the 32+ mixed long-key form), the tight-separator bare-identifier arm, and the standalone bearer, prefix and structured-token rules are unchanged. The module docstring's boundary description is updated to name the new exemption."
+  }
+ ],
+ "notes": "Card t_b89e06b4, authored by the coordinator tick 2026-12-08T09:20Z (source_rev corrected to the RED commit at 09:47Z; the earlier value was main, which cannot freeze) from a measured predicate-layer probe against bundlebees main 25414640 (security.py identical to the installed plugin caa5fb2): looks_like_secret returns True with rule assignment for the subscript and keyword-passing shapes, while the call-qualified, get(), typed-annotation and truthiness shapes are already exempt. The card title also names a __main__+sys.exit false positive; that half could NOT be reproduced at the predicate layer (if __name__ == '__main__', sys.exit(main()) and raise SystemExit(main()) all return not-secret-like), so it is deliberately outside this contract's ACs and needs its own reproducer before it can be contracted. Why it matters: this refusal is the one that spent the relay-verdict counting attempt att_a5a2d44e (secret_detected on token = minted['token'], line 274) and now blocks card t_7a18f3d6. Tier medium because it changes a verify gate's refusal behavior; T3 review discipline applies (no merge by the coordinator). THREAT MODEL (mandatory for a gate/security contract, owner review policy 2026-12-07). Asset: the verify secret scan is the last automated stop before a worker patch reaches a branch, so it must not pass a credential written as literal data. Change under test: the assignment rule's unquoted value alternatives treat a value run that contains an opening or closing square bracket, or a closing parenthesis, as a code reference (subscript read or call argument) rather than literal data. Adversary: a worker whose patch embeds a credential as a literal, including one deliberately shaped to look like a subscript or a call argument. Analysis: (a) a quoted literal is matched by the quoted arm before any bracket arm, so quoting a credential still trips; (b) an unquoted run of 32+ identifier characters containing a digit and a letter still trips via the long-key arm, which deliberately keeps no bracket exemption, so the trailer that used to make a long key trip at the end of a line (a closing paren or bracket) does not hide it; (c) the tight-separator bare-identifier arm keeps tripping for values that are not immediately followed by a closing bracket; (d) the standalone prefix, bearer and structured-token arms are untouched and match anywhere on the line; (e) scrub output is unchanged for every line that still trips. ACCEPTED RESIDUAL, measured on the prototype: a short unquoted credential (fewer than 32 identifier characters, no other punctuation) written as a call argument, e.g. send(token=<short value>), is no longer caught by the assignment rule, because the closing parenthesis that ends the value is exactly the shape AC-002 requires to be exempt. The same value quoted still trips, and the 32+ mixed long-key class still trips. That residual is narrowly wider than the tight-separator residual AC-006 already accepts, is documented in the module docstring, and needs its own follow-up if the owner wants it closed. No other rule in security.py changes; the file's other exported helpers are untouched.",
+ "outcome": {
+  "observable_behavior": [
+   "a patch that reads a secret from a dict, environment or header subscript verifies instead of being refused with secret_detected",
+   "a patch that passes a secret as a keyword argument or function default verifies instead of being refused with secret_detected",
+   "a patch that carries a quoted, unquoted or 32-character mixed credential literal is still refused with secret_detected and the refusal still redacts the value",
+   "a logfmt/dotenv-style bare identifier written flush against a secret-named separator is still refused"
+  ],
+  "summary": "The verify secret scan's assignment rule stops refusing two ordinary code-reference shapes (a subscript read of a secret, and a secret passed as a keyword argument or function default) while every literal, long-key, tight-separator and bearer refusal keeps working."
+ },
+ "risk": {
+  "blast_radius": "the refusal behavior of the verify secret scan for secret-named assignments and keyword arguments; nothing that dispatches, merges or deploys changes",
+  "reasons": [
+   "a widened exemption could let a real credential literal through the verify gate, which is why every literal, long-key, tight-separator and bearer arm carries its own regression AC",
+   "a narrower or malformed regex could resurrect the false positives and keep spending counting attempts on honest patches"
+  ],
+  "tier": "medium"
+ },
+ "scope": {
+  "assigned_files": [
+   "bundlebees_plugin/security.py"
+  ],
+  "prohibited": [
+   "CHANGELOG.md",
+   ".rizzstack/**",
+   ".github/**",
+   "slop-baseline.json",
+   "bundlebees_plugin/cli.py",
+   "bundlebees_plugin/contracts.py",
+   "bundlebees_plugin/contract_gate.py",
+   "tests/**"
+  ],
+  "read_only": [
+   "tests/test_secret_scan_added_lines.py",
+   "tests/test_secret_scan_archives.py"
+  ],
+  "test_files": [
+   "tests/test_secret_scan_code_references.py"
+  ]
+ },
+ "source_rev": "35006c199bfaeabde1fe00e684230842844fdfb9",
+ "supersedes": [],
+ "targets": [
+  {
+   "base": "25414640d4fe65e2c60b76037103cf4f3ba7c1f0",
+   "red": "35006c199bfaeabde1fe00e684230842844fdfb9",
+   "red_branch": "red/secret-scan-code-ref-fp-r1",
+   "repo": "mojomast/bundlebees"
+  }
+ ],
+ "tdd": {
+  "applicable": true,
+  "test_first": true
+ },
+ "title": "the verify secret scan stops refusing code references (subscript reads, keyword passing)",
+ "verification": {
+  "commands": [
+   "env -u PYTHONPATH -u VIRTUAL_ENV -u WORKFLOW_SRC python3 -m pytest -q -p no:cacheprovider tests/test_secret_scan_code_references.py tests/test_secret_scan_added_lines.py tests/test_secret_scan_archives.py",
+   "env -u PYTHONPATH -u VIRTUAL_ENV -u WORKFLOW_SRC python3 -m pytest -q -p no:cacheprovider tests"
+  ],
+  "independent": true,
+  "integration": true
+ }
+}
