@@ -3420,6 +3420,16 @@ def _cmd_verify(ctx: Any, args: Any) -> int:
             record = leases.load_lease(state_dir, attempt_id)
         except leases.LeaseError as exc:
             raise _as_cli_error(exc) from exc
+        # The lease brief is the only source of the contract and of any
+        # fix_round marker. A brief that is missing or not an object is refused
+        # here, before any contract or revision check, so it can never be read
+        # as an empty brief (no contract, no fix round).
+        if not isinstance(record.get("brief"), Mapping):
+            raise CliError(
+                "lease_brief_unreadable",
+                "the lease brief is missing or is not an object",
+                "Re-dispatch from a lease whose brief is a JSON object.",
+            )
         run_id = str(record.get("run_id") or "default")
         source_rev = str(record.get("source_rev") or "")
         evidence["source_rev"] = source_rev
@@ -3545,10 +3555,14 @@ def _cmd_verify(ctx: Any, args: Any) -> int:
             revision.check_applies_at(workdir, source_rev, patch)
             revision.check_branch_descends(workdir, source_rev)
             if acdd_state is not None:
-                lease_brief = record.get("brief")
-                is_fix_round = _contract_mod.fix_round_pr(
-                    lease_brief if isinstance(lease_brief, Mapping) else {}
-                ) is not None
+                lease_brief = record["brief"]
+                if "fix_round" in lease_brief and _contract_mod.fix_round_pr(lease_brief) is None:
+                    raise revision.RevisionError(
+                        "fix_round_malformed",
+                        "the lease brief's fix_round marker is malformed",
+                        'Use exactly {"pr": <positive integer>} or omit fix_round.',
+                    )
+                is_fix_round = _contract_mod.fix_round_pr(lease_brief) is not None
                 _check_fix_round_revision(
                     workdir, acdd_state["contract"], source_rev, is_fix_round
                 )

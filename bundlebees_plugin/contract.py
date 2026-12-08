@@ -714,6 +714,24 @@ def check_brief_against_contract(
     brief: Mapping[str, Any], contract: Mapping[str, Any]
 ) -> None:
     """Raise when the brief's revision or file scope disagrees with *contract*."""
+    # A brief that is not a mapping, or that carries a fix_round marker of any
+    # other shape than {"pr": <int >= 1>}, is refused before any revision is
+    # compared: a malformed marker never falls back to the ordinary path, even
+    # when both revisions equal the RED.
+    if not isinstance(brief, Mapping):
+        raise ContractError(
+            "stale_revision",
+            "the lease brief is missing or is not an object",
+            "Dispatch from a brief that is a JSON object.",
+            "brief",
+        )
+    if "fix_round" in brief and fix_round_pr(brief) is None:
+        raise ContractError(
+            "stale_revision",
+            "brief.fix_round is present but malformed",
+            'Use exactly {"pr": <positive integer>} for a fix round, or omit fix_round.',
+            "brief.fix_round",
+        )
     brief_rev = brief.get("source_rev")
     contract_rev = contract.get("source_rev")
     # Both revisions are validated unconditionally: a well-shaped fix_round may
