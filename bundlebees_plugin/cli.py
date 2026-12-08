@@ -51,7 +51,7 @@ from . import coverage as _coverage
 from . import delivery as _delivery
 from . import campaign_cli
 from . import job_cli
-from . import acdd_cli, adapters, dispatch, leases, metrics, oracle_lock, revision, sandbox
+from . import acdd_cli, adapters, contract as _contract_mod, dispatch, leases, metrics, oracle_lock, revision, sandbox
 from .security import child_env, config_flag, contain_path, first_secret_rule, looks_like_secret, scrub
 
 TOKEN_SECRET_NAME = "BUNDLEBEES_LAUNCHER_TOKEN"
@@ -3315,6 +3315,80 @@ def _cmd_verify_landed(ctx: Any, args: Any) -> int:
     return 0
 
 
+def _fix_round_test_files(contract: Mapping[str, Any]) -> list[str]:
+    """Return the declared frozen test files of a fix-round contract.
+
+    A fix round must name its frozen tests explicitly: a missing or malformed
+    ``scope``/``test_files`` is refused here rather than defaulted to an empty
+    list, because ``revision.check_fix_round_base`` compares no blobs for an
+    empty list and would then pass without ever reading the frozen files.
+    """
+    scope = contract.get("scope")
+    if not isinstance(scope, Mapping) or not scope:
+        raise CliError(
+            "contract_invalid",
+            "a fix round requires a valid, non-empty contract.scope",
+            "Re-freeze the contract with a scope that lists the approved test files.",
+        )
+    raw = scope.get("test_files")
+    if not isinstance(raw, list) or not raw:
+        raise CliError(
+            "contract_invalid",
+            "a fix round requires an explicit, non-empty contract.scope.test_files list",
+            "Re-freeze the contract with the approved frozen test files listed explicitly.",
+        )
+    test_files: list[str] = []
+    for item in raw:
+        if not isinstance(item, str) or not item.strip():
+            raise CliError(
+                "contract_invalid",
+                "contract.scope.test_files entries must be non-empty strings",
+                "List repository-relative test paths in contract.scope.test_files.",
+            )
+        try:
+            rel = _rel_path(item)
+        except CliError as exc:
+            raise CliError(
+                "contract_invalid",
+                "contract.scope.test_files contains a path that is not repository-relative",
+                "List repository-relative test paths in contract.scope.test_files.",
+            ) from exc
+        if rel not in test_files:
+            test_files.append(rel)
+    return test_files
+
+
+def _check_fix_round_revision(
+    workdir: Path,
+    contract: Mapping[str, Any],
+    source_rev: str,
+    is_fix_round: bool,
+) -> None:
+    """Apply the fix-round revision guards.
+
+    ``is_fix_round`` comes from the fix-round marker on the trusted lease
+    brief, never from the revision value: a declared fix round is required to
+    sit at the leased branch's exact HEAD, including when its ``source_rev``
+    equals the contract's own (the RED). An ordinary first attempt keeps the
+    legacy path and returns before any new refusal.
+    """
+    if not is_fix_round:
+        return
+    if revision.head_sha(workdir).casefold() != source_rev.casefold():
+        raise revision.RevisionError(
+            "fix_round_not_at_head",
+            "the fix-round source_rev is not the leased branch HEAD",
+            "Build the fix round on the current leased branch HEAD and retry.",
+        )
+    red = str(contract.get("source_rev") or "")
+    revision.check_fix_round_base(
+        workdir,
+        red,
+        source_rev,
+        _fix_round_test_files(contract),
+    )
+
+
 def _cmd_verify(ctx: Any, args: Any) -> int:
     from . import verify_local
 
@@ -3346,6 +3420,33 @@ def _cmd_verify(ctx: Any, args: Any) -> int:
             record = leases.load_lease(state_dir, attempt_id)
         except leases.LeaseError as exc:
             raise _as_cli_error(exc) from exc
+        # The lease brief is the only source of the contract and of any
+        # fix_round marker. A brief that is missing or not an object is refused
+        # here, before any contract or revision check, so it can never be read
+        # as an empty brief (no contract, no fix round).
+        if not isinstance(record.get("brief"), Mapping):
+            raise CliError(
+                "lease_brief_unreadable",
+                "the lease brief is missing or is not an object",
+                "Re-dispatch from a lease whose brief is a JSON object.",
+            )
+        # A declared fix round is decided here, before the contract preflight
+        # and before any revision check: a present fix_round marker must be
+        # well formed and must come with a contract, because only the contract
+        # names the RED and the frozen tests the fix-round guards compare.
+        if "fix_round" in record["brief"]:
+            if _contract_mod.fix_round_pr(record["brief"]) is None:
+                raise CliError(
+                    "fix_round_malformed",
+                    "the lease brief's fix_round marker is malformed",
+                    'Use exactly {"pr": <positive integer>} or omit fix_round.',
+                )
+            if _contract_mod.contract_from_brief(record["brief"]) is None:
+                raise CliError(
+                    "fix_round_without_contract",
+                    "the lease brief declares a fix round but carries no contract",
+                    "Dispatch a fix round only from a lease whose brief carries the frozen contract.",
+                )
         run_id = str(record.get("run_id") or "default")
         source_rev = str(record.get("source_rev") or "")
         evidence["source_rev"] = source_rev
@@ -3470,6 +3571,11 @@ def _cmd_verify(ctx: Any, args: Any) -> int:
             revision.check_source_rev(workdir, source_rev)
             revision.check_applies_at(workdir, source_rev, patch)
             revision.check_branch_descends(workdir, source_rev)
+            if acdd_state is not None:
+                is_fix_round = _contract_mod.fix_round_pr(record["brief"]) is not None
+                _check_fix_round_revision(
+                    workdir, acdd_state["contract"], source_rev, is_fix_round
+                )
         except revision.RevisionError as exc:
             raise _as_cli_error(exc) from exc
 

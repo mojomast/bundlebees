@@ -47,6 +47,7 @@ __all__ = [
     "added_interfaces",
     "is_prohibited",
     "contract_from_brief",
+    "fix_round_pr",
     "check_brief_against_contract",
 ]
 
@@ -80,6 +81,7 @@ SUPPORTED_KEYWORDS: frozenset[str] = frozenset(
 
 _SCHEMA_PATH = Path(__file__).resolve().parent / "schemas" / "contract.schema.json"
 _DRIVE_RE = re.compile(r"^[A-Za-z]:")
+_SOURCE_REV_RE = re.compile(r"^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$")
 
 _FIX_SCHEMA = "Fix the named contract field to match the bundled acdd/1 schema."
 _FIX_CODE = (
@@ -835,17 +837,59 @@ def contract_from_brief(brief: Mapping[str, Any]) -> dict[str, Any] | None:
     return contract if isinstance(contract, Mapping) else None
 
 
+def fix_round_pr(brief: Mapping[str, Any]) -> int | None:
+    """Return the PR label of an exactly shaped, positive-integer fix round."""
+    if not isinstance(brief, Mapping):
+        return None
+    fix_round = brief.get("fix_round")
+    if not isinstance(fix_round, dict) or set(fix_round) != {"pr"}:
+        return None
+    pr = fix_round["pr"]
+    if isinstance(pr, bool) or not isinstance(pr, int) or pr < 1:
+        return None
+    return pr
+
+
 def check_brief_against_contract(
     brief: Mapping[str, Any], contract: Mapping[str, Any]
 ) -> None:
     """Raise when the brief's revision or file scope disagrees with *contract*."""
+    # A brief that is not a mapping, or that carries a fix_round marker of any
+    # other shape than {"pr": <int >= 1>}, is refused before any revision is
+    # compared: a malformed marker never falls back to the ordinary path, even
+    # when both revisions equal the RED.
+    if not isinstance(brief, Mapping):
+        raise ContractError(
+            "stale_revision",
+            "the lease brief is missing or is not an object",
+            "Dispatch from a brief that is a JSON object.",
+            "brief",
+        )
+    if "fix_round" in brief and fix_round_pr(brief) is None:
+        raise ContractError(
+            "stale_revision",
+            "brief.fix_round is present but malformed",
+            'Use exactly {"pr": <positive integer>} for a fix round, or omit fix_round.',
+            "brief.fix_round",
+        )
     brief_rev = brief.get("source_rev")
     contract_rev = contract.get("source_rev")
-    if (
-        not isinstance(brief_rev, str)
-        or not isinstance(contract_rev, str)
-        or brief_rev.lower() != contract_rev.lower()
-    ):
+    # Both revisions are validated unconditionally: a well-shaped fix_round may
+    # excuse only inequality between two valid revisions, never a missing or
+    # malformed one.
+    revisions_valid = (
+        isinstance(brief_rev, str)
+        and _SOURCE_REV_RE.fullmatch(brief_rev) is not None
+        and isinstance(contract_rev, str)
+        and _SOURCE_REV_RE.fullmatch(contract_rev) is not None
+    )
+    revisions_differ = (
+        revisions_valid
+        and isinstance(brief_rev, str)
+        and isinstance(contract_rev, str)
+        and brief_rev.lower() != contract_rev.lower()
+    )
+    if not revisions_valid or (revisions_differ and fix_round_pr(brief) is None):
         raise ContractError(
             "stale_revision",
             "brief.source_rev does not match contract.source_rev",
