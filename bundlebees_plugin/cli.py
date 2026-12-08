@@ -3430,6 +3430,23 @@ def _cmd_verify(ctx: Any, args: Any) -> int:
                 "the lease brief is missing or is not an object",
                 "Re-dispatch from a lease whose brief is a JSON object.",
             )
+        # A declared fix round is decided here, before the contract preflight
+        # and before any revision check: a present fix_round marker must be
+        # well formed and must come with a contract, because only the contract
+        # names the RED and the frozen tests the fix-round guards compare.
+        if "fix_round" in record["brief"]:
+            if _contract_mod.fix_round_pr(record["brief"]) is None:
+                raise CliError(
+                    "fix_round_malformed",
+                    "the lease brief's fix_round marker is malformed",
+                    'Use exactly {"pr": <positive integer>} or omit fix_round.',
+                )
+            if _contract_mod.contract_from_brief(record["brief"]) is None:
+                raise CliError(
+                    "fix_round_without_contract",
+                    "the lease brief declares a fix round but carries no contract",
+                    "Dispatch a fix round only from a lease whose brief carries the frozen contract.",
+                )
         run_id = str(record.get("run_id") or "default")
         source_rev = str(record.get("source_rev") or "")
         evidence["source_rev"] = source_rev
@@ -3555,14 +3572,7 @@ def _cmd_verify(ctx: Any, args: Any) -> int:
             revision.check_applies_at(workdir, source_rev, patch)
             revision.check_branch_descends(workdir, source_rev)
             if acdd_state is not None:
-                lease_brief = record["brief"]
-                if "fix_round" in lease_brief and _contract_mod.fix_round_pr(lease_brief) is None:
-                    raise revision.RevisionError(
-                        "fix_round_malformed",
-                        "the lease brief's fix_round marker is malformed",
-                        'Use exactly {"pr": <positive integer>} or omit fix_round.',
-                    )
-                is_fix_round = _contract_mod.fix_round_pr(lease_brief) is not None
+                is_fix_round = _contract_mod.fix_round_pr(record["brief"]) is not None
                 _check_fix_round_revision(
                     workdir, acdd_state["contract"], source_rev, is_fix_round
                 )
