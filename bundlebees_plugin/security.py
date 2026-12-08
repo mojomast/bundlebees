@@ -9,31 +9,30 @@ bind class: it is allowed only when private binds are explicitly enabled.
 Secret-scan boundary for assignment lines: the assignment rule watches names
 that themselves carry a secret keyword (api_key, token, secret, password,
 passwd, pwd, authorization) but trips only on credential-shaped literal
-values. Code references and non-credential literals are exempt:
+values. The value is classified by SYNTAX, not by punctuation:
 
 - a quoted literal is credential-shaped when it is non-empty and is not one
   angle-bracket placeholder. Empty strings and placeholder fixtures carry no
-  literal credential and stay exempt; other non-empty quoted literals retain
-  the conservative trip behavior;
-- an unquoted code reference is exempt: a bare identifier or dotted property
-  chain, including one followed by an object-literal closing brace, or a value
-  run containing a call parenthesis or an arrow. The credential enters at
-  runtime rather than appearing in the scanned source;
-- the bare-identifier exemption with whitespace after the separator preserves
-  source-style code references. In the tight separator position used by
-  logfmt, dotenv/ini, and dense JSON, a bare identifier is instead carried
-  literal data and trips. Dotted chains, calls, arrows, and object-literal
-  closers keep their code-reference exemption under both spacings;
-- digit-led and punctuation-bearing unquoted literals still trip, as does an
-  unquoted 32+ character run containing both digits and letters. The
-  standalone prefix, bearer, and structured-token rules are unchanged and
-  trip anywhere in the line.
+  literal credential and stay exempt;
+- an unquoted value is a code reference, and stays exempt, only when the whole
+  value parses as one: a bare identifier, a dotted identifier chain, or such a
+  chain followed by balanced subscript/call/object groups, plus the closing
+  bracket of an enclosing construct open before the assignment. Punctuation
+  inside a value is not evidence of code: a value that does not parse as a
+  whole is literal data and trips, so `token=abc)def`, `token=abc]def` and
+  `token=abc!def` all still trip;
+- a bare identifier in the tight separator position (no whitespace after the
+  separator, the logfmt/dotenv/dense-JSON style) is data, not a reference, and
+  trips; code-style spacing keeps the bare-identifier exemption;
+- a bare identifier of 32+ characters containing both a digit and a letter
+  trips in either spacing (the long-key class), and digit-led or
+  punctuation-bearing literals trip;
+- a tripping value is redacted WHOLE: the scrub removes the entire value run,
+  never a visible suffix (round 1 left `token=[redacted]"token"]`).
 
 Thus naming a runtime secret without carrying one does not trip, while
 literal credential material remains covered by the assignment, prefix,
-bearer, and high-entropy arms. The accepted residual risk is a short unquoted
-identifier-shaped literal written with whitespace after the separator; its
-tight-separator form still trips.
+bearer, and high-entropy arms.
 """
 
 from __future__ import annotations
@@ -56,64 +55,216 @@ class UnsafeURLError(ValueError):
 # ---------------------------------------------------------------------------
 
 # Assignment rule: a name carrying a secret keyword trips only on a
-# credential-shaped literal value. Code references and non-credential literals
-# are exempt. See the module docstring for the complete boundary. The value
-# alternatives:
-#   non-empty quoted strings, except one angle-bracket placeholder
-#   special-led runs: first char cannot start a code identifier or reference
-#   "="-led runs that are not the arrow "=>"
-#   identifier-led runs with literal punctuation other than an object-literal
-#     closing brace, without a call parenthesis or an arrow; a closing brace
-#     after an identifier/property chain remains a code reference
-#   identifier-led runs that are high-entropy: 32+ identifier characters
-#     containing both a digit and a letter (the long-key class), which trip
-#     even though they are identifier-shaped
-#   bare identifier runs in the tight-separator position: when the value sits
-#     flush against the separator with no whitespace after it (logfmt, dotenv,
-#     dense JSON), the value is data, not a code reference, so a bare
-#     identifier trips there even though code-style spacing keeps the
-#     bare-identifier exemption. Call parens, arrows, and object-literal
-#     closing braces stay exempt in the tight position too.
+# credential-shaped literal value. The value's shape is decided by syntax in
+# ``_assignment_hits`` below; ``_ASSIGNMENT_SECRET_RE`` only locates the
+# ``name <separator>`` pair. See the module docstring for the boundary.
 _ASSIGNMENT_SECRET_RE = re.compile(
     r"(?i)\b([A-Za-z0-9_.-]*?"
     r"(?:api[_-]?key|token|secret|password|passwd|pwd|authorization))"
     r"(\s*[:=]\s*)"
-    r"(?:\"(?!<[^<>\n]*>\")[^\"\n]+\""
-    r"|'(?!<[^<>\n]*>')[^'\n]+'"
-    r"|[^\s,;\"'A-Za-z_$=(][^\s,;\"']*"
-    r"|=(?!>)[^\s,;\"']*"
-    r"|[A-Za-z_$]"
-    r"(?=[^\s,;\"']*[^\s,;\"'A-Za-z0-9_$.}])"
-    r"(?![^\s,;\"']*\()"
-    r"(?![^\s,;\"']*=>)"
-    r"[^\s,;\"']*"
-    r"|[A-Za-z_$]"
-    r"(?=[^\s,;\"']*[^\s,;\"'A-Za-z0-9_$.}])"
-    r"(?![^\s,;\"']*\()"
-    r"(?![^\s,;\"']*=>)"
-    r"[^\s,;\"']*"
-    r"|(?=[A-Za-z_$])"
-    r"(?=[^\s,;\"']*[0-9])"
-    r"(?=[^\s,;\"']*[A-Za-z])"
-    r"(?=[^\s,;\"']*[A-Za-z0-9_$]{32,})"
-    r"[^\s,;\"']*"
-    # Tight-separator literal arm: the value sits flush against the separator
-    # (the lookbehind on ``=``/``:`` holds only when no whitespace followed
-    # it), which is data style, so a bare identifier value trips here even
-    # though the code-style spacing keeps it exempt. The trailing lookahead
-    # keeps dotted property chains and object-literal closing braces exempt,
-    # and the run guards keep calls and arrows exempt as in the other arms.
-    r"|(?<=[=:])"
-    r"(?![^\s,;\"']*\()"
-    r"(?![^\s,;\"']*=>)"
-    r"[A-Za-z_$][A-Za-z0-9_$]*"
-    r"(?![A-Za-z0-9_$.}])"
-    r")"
 )
+
+_IDENTIFIER_RE = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*")
+_BRACKET_PAIRS = {"[": "]", "(": ")", "{": "}"}
+_CLOSER_TO_OPENER = {closer: opener for opener, closer in _BRACKET_PAIRS.items()}
+_VALUE_TERMINATORS = frozenset(" \t,;:")
+_HIGH_ENTROPY_MIN = 32
+
+
+def _scan_balanced(text: str, start: int) -> int | None:
+    """Return the index just past the balanced group at ``start``, or ``None``."""
+    opener = text[start]
+    closer = _BRACKET_PAIRS[opener]
+    depth = 0
+    quote = ""
+    for index in range(start, len(text)):
+        char = text[index]
+        if quote:
+            if char == quote:
+                quote = ""
+        elif char in "\"'":
+            quote = char
+        elif char == opener:
+            depth += 1
+        elif char == closer:
+            depth -= 1
+            if depth == 0:
+                return index + 1
+    return None
+
+
+def _has_unclosed_opener(text: str, end: int, closer: str) -> bool:
+    """True when ``text[:end]`` leaves an ``closer``'s opener unclosed."""
+    opener = _CLOSER_TO_OPENER[closer]
+    depth = 0
+    quote = ""
+    for char in text[:end]:
+        if quote:
+            if char == quote:
+                quote = ""
+        elif char in "\"'":
+            quote = char
+        elif char == opener:
+            depth += 1
+        elif char == closer and depth:
+            depth -= 1
+    return depth > 0
+
+
+def _parse_reference(text: str, start: int) -> int | None:
+    """Return the end index when the value at ``start`` parses as a code reference."""
+    match = _IDENTIFIER_RE.match(text, start)
+    if not match:
+        return None
+    end = match.end()
+    while end < len(text):
+        char = text[end]
+        if char == ".":
+            nxt = _IDENTIFIER_RE.match(text, end + 1)
+            if not nxt:
+                return None
+            end = nxt.end()
+            continue
+        if char in _BRACKET_PAIRS:
+            closed = _scan_balanced(text, end)
+            if closed is None:
+                return None
+            end = closed
+            continue
+        if char in _CLOSER_TO_OPENER:
+            if _has_unclosed_opener(text, end, char):
+                end += 1
+                continue
+            if char == "}" and (end + 1 >= len(text) or text[end + 1] in _VALUE_TERMINATORS):
+                # An object-literal closer after a property chain is code.
+                end += 1
+                continue
+            break
+        break
+    if end >= len(text) or text[end] in _VALUE_TERMINATORS:
+        return end
+    return None
+
+
+def _parse_arrow(text: str, start: int) -> int | None:
+    """Return the end index for an arrow-function value (``() => {...}``)."""
+    if text[start] != "(":
+        return None
+    closed = _scan_balanced(text, start)
+    if closed is None:
+        return None
+    index = closed
+    while index < len(text) and text[index].isspace():
+        index += 1
+    if not text.startswith("=>", index):
+        return None
+    index += 2
+    while index < len(text) and text[index].isspace():
+        index += 1
+    if index >= len(text) or text[index] in _VALUE_TERMINATORS:
+        return index
+    if text[index] == "{":
+        return index + 1
+    return None
+
+
+def _parse_function(text: str, start: int) -> int | None:
+    """Return the end index when the value opens a ``function`` expression."""
+    if not text.startswith("function", start):
+        return None
+    after = start + len("function")
+    if after < len(text) and (text[after].isalnum() or text[after] in "_$"):
+        return None
+    return _literal_end(text, start)
+
+
+def _is_high_entropy_identifier(value: str) -> bool:
+    return (
+        len(value) >= _HIGH_ENTROPY_MIN
+        and any(char.isdigit() for char in value)
+        and any(char.isalpha() for char in value)
+    )
+
+
+def _literal_end(text: str, start: int) -> int:
+    end = start
+    while end < len(text) and text[end] not in " \t,;\"'":
+        end += 1
+    return end
+
+
+def _assignment_hits(text: str) -> list[tuple[int, int, int]]:
+    """Return ``(name_start, value_start, value_end)`` for each tripping value."""
+    hits: list[tuple[int, int, int]] = []
+    for match in _ASSIGNMENT_SECRET_RE.finditer(text):
+        value_start = match.end()
+        if value_start >= len(text):
+            continue
+        tight = not match.group(2)[-1].isspace()
+        char = text[value_start]
+        if char in "\"'":
+            close = text.find(char, value_start + 1)
+            value_end = len(text) if close == -1 else close + 1
+            literal = text[value_start + 1 : value_end - 1]
+            if literal and not (literal.startswith("<") and literal.endswith(">")):
+                hits.append((match.start(), value_start, value_end))
+            continue
+        reference_end = (
+            _parse_reference(text, value_start)
+            or _parse_arrow(text, value_start)
+            or _parse_function(text, value_start)
+        )
+        if reference_end is not None:
+            value = text[value_start:reference_end]
+            bare = _IDENTIFIER_RE.fullmatch(value) is not None
+            if (tight and bare) or (bare and _is_high_entropy_identifier(value)):
+                hits.append((match.start(), value_start, reference_end))
+            continue
+        hits.append((match.start(), value_start, _literal_end(text, value_start)))
+    return hits
+
+
+class _AssignmentMatch:
+    """Truthy stand-in for a regex match on the assignment rule."""
+
+    def __bool__(self) -> bool:
+        return True
+
+
+class _AssignmentRule:
+    """Assignment secret rule: a secret-named target bound to literal data.
+
+    Duck-types the two regex methods the scrub and predicate paths use, so the
+    rule keeps one identity in ``_SECRET_PATTERNS`` while its value
+    classification is a syntax parse rather than a regular expression.
+    """
+
+    def search(self, text: object) -> _AssignmentMatch | None:
+        if not isinstance(text, str) or not _assignment_hits(text):
+            return None
+        return _AssignmentMatch()
+
+    def sub(self, replacement: str, text: object) -> object:
+        if not isinstance(text, str):
+            return text
+        hits = _assignment_hits(text)
+        if not hits:
+            return text
+        parts: list[str] = []
+        cursor = 0
+        for _, value_start, value_end in hits:
+            parts.append(text[cursor:value_start])
+            parts.append("[redacted]")
+            cursor = value_end
+        parts.append(text[cursor:])
+        return "".join(parts)
+
+
+_ASSIGNMENT_RULE = _AssignmentRule()
 
 _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{6,}"), r"\1[redacted]"),
-    (_ASSIGNMENT_SECRET_RE, r"\1\2[redacted]"),
+    (_ASSIGNMENT_RULE, r"\1\2[redacted]"),
     (re.compile(r"\bsk-[A-Za-z0-9_-]{8,}"), "[redacted]"),
     (re.compile(r"\bghp_[A-Za-z0-9]{20,}"), "[redacted]"),
     # The literal is split so repository secret scanners do not flag the
