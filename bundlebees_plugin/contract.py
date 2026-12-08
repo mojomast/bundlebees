@@ -79,6 +79,7 @@ SUPPORTED_KEYWORDS: frozenset[str] = frozenset(
 
 _SCHEMA_PATH = Path(__file__).resolve().parent / "schemas" / "contract.schema.json"
 _DRIVE_RE = re.compile(r"^[A-Za-z]:")
+_SOURCE_REV_RE = re.compile(r"^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$")
 
 _FIX_SCHEMA = "Fix the named contract field to match the bundled acdd/1 schema."
 _FIX_CODE = (
@@ -715,11 +716,22 @@ def check_brief_against_contract(
     """Raise when the brief's revision or file scope disagrees with *contract*."""
     brief_rev = brief.get("source_rev")
     contract_rev = contract.get("source_rev")
-    if (
-        not isinstance(brief_rev, str)
-        or not isinstance(contract_rev, str)
-        or brief_rev.lower() != contract_rev.lower()
-    ) and fix_round_pr(brief) is None:
+    # Both revisions are validated unconditionally: a well-shaped fix_round may
+    # excuse only inequality between two valid revisions, never a missing or
+    # malformed one.
+    revisions_valid = (
+        isinstance(brief_rev, str)
+        and _SOURCE_REV_RE.fullmatch(brief_rev) is not None
+        and isinstance(contract_rev, str)
+        and _SOURCE_REV_RE.fullmatch(contract_rev) is not None
+    )
+    revisions_differ = (
+        revisions_valid
+        and isinstance(brief_rev, str)
+        and isinstance(contract_rev, str)
+        and brief_rev.lower() != contract_rev.lower()
+    )
+    if not revisions_valid or (revisions_differ and fix_round_pr(brief) is None):
         raise ContractError(
             "stale_revision",
             "brief.source_rev does not match contract.source_rev",

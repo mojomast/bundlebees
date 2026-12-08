@@ -369,7 +369,18 @@ def check_fix_round_base(
     test_files: Sequence[str],
     run_git: RunGit = default_run_git,
 ) -> None:
-    """Require a fix round to descend from RED without changing frozen tests."""
+    """Require a fix round to descend from RED without changing frozen tests.
+
+    ``test_files`` must be the contract's explicit frozen list: an empty list
+    would compare no blobs at all and pass a fix round that edited its frozen
+    tests, so it is refused here instead of being treated as "nothing to check".
+    """
+    if not test_files:
+        raise RevisionError(
+            "fix_round_tests_undeclared",
+            "the fix round declares no frozen test files to compare",
+            "Freeze the contract with an explicit non-empty scope.test_files list.",
+        )
     ancestor = run_git(
         ["merge-base", "--is-ancestor", red, source_rev],
         Path(workdir),
