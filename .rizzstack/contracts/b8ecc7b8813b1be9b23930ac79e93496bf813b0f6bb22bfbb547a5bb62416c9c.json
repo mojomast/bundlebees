@@ -1,0 +1,195 @@
+{
+ "acceptance_criteria": [
+  {
+   "id": "AC-001",
+   "regression": false,
+   "statement": "Nine code-reference shapes stay exempt at any spacing: a tight and a spaced quoted-subscript dict read, an attribute-qualified subscript read, an environment subscript read, a config subscript read, a positional-plus-keyword call argument, an attribute-qualified call argument, a call argument passing a bare identifier, and a keyword-only function default; each is reported as not secret-like.",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_reference_shapes_do_not_trip_at_any_spacing"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-002",
+   "regression": false,
+   "statement": "Each of the nine code-reference shapes is returned unchanged by scrub, so no partial redaction of a reference value remains (round 1 produced token=[redacted]\"token\"]).",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_reference_shapes_are_not_scrubbed"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-003",
+   "regression": true,
+   "statement": "Punctuation inside a value is not evidence of code: four literal shapes that a punctuation-based exemption would hide (a tight parenthesised suffix, a tight bracketed suffix, a tight bang suffix, and the spaced parenthesised suffix) are each still reported as the assignment rule.",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_punctuation_bearing_literal_still_trips"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-004",
+   "regression": true,
+   "statement": "A tripping value is redacted whole: for each of those four literal shapes the scrub output carries [redacted] and no trailing fragment of the literal value survives after the marker.",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_tripping_value_is_redacted_whole"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-005",
+   "regression": true,
+   "statement": "The code-reference exemptions that already hold are unchanged: a call-qualified read, a get() call, a chained call, a self-target assignment, a dict literal that merely names the secret, a truthiness test and a typed annotation are all still reported as not secret-like.",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_existing_code_reference_exemptions_are_unchanged"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-006",
+   "regression": true,
+   "statement": "A quoted credential-shaped literal assigned to a secret-named target still trips as the assignment rule and the scrub output no longer contains the literal value.",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_quoted_credential_literal_still_trips"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-007",
+   "regression": true,
+   "statement": "Unquoted credential-shaped literals still trip as the assignment rule: a tight-separator password literal, a whitespace-separated api-key literal carrying punctuation, and a 32-character mixed digit-and-letter literal.",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_unquoted_credential_literal_still_trips"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-008",
+   "regression": true,
+   "statement": "The tight-separator bare-identifier arm is unchanged: a bare identifier value written flush against a secret-named separator still trips, because that position is data style rather than code style.",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_tight_separator_bare_identifier_literal_still_trips"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-009",
+   "regression": true,
+   "statement": "An angle-bracket placeholder and an empty quoted string assigned to a secret-named target stay exempt from the assignment rule.",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_placeholder_and_empty_literals_stay_exempt"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-010",
+   "regression": true,
+   "statement": "The standalone bearer rule is unchanged: a bearer line with a long token body is still reported as secret-like and its rule identity is bearer.",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_bearer_rule_is_unchanged"
+   ],
+   "verification": "test"
+  }
+ ],
+ "authorization": {
+  "human_gates": [
+   "merge",
+   "tag",
+   "release",
+   "deploy",
+   "publish"
+  ],
+  "not_authorized": [
+   "merge",
+   "tag",
+   "release",
+   "deploy",
+   "publish",
+   "restart",
+   "force-push",
+   "branch deletion",
+   "edit approved tests"
+  ]
+ },
+ "contract_version": "acdd/1",
+ "evidence_required": [
+  "red",
+  "green",
+  "review"
+ ],
+ "id": "secret-scan-code-ref-fp-r2",
+ "interfaces": [
+  {
+   "change": "modify",
+   "kind": "module",
+   "name": "bundlebees_plugin.security",
+   "notes": "The assignment rule's value classification becomes a syntactic parse instead of one regular expression: the rule locates the secret-named target and its separator, then decides the value's shape by parsing it. A value is a code reference only when the whole value parses as one - a bare identifier, a dotted identifier chain, or such a chain followed by balanced subscript, call or object groups, plus the closing bracket of an enclosing construct open before the assignment - or when it is an arrow function or a function expression. A value that does not parse as a whole is literal data and trips, including punctuation-bearing values such as token=abc)def, token=abc]def and token=abc!def. The tight-separator bare-identifier arm and the 32+ mixed long-key arm keep tripping. A tripping value is replaced whole by [redacted]. The rule keeps its single identity in _SECRET_PATTERNS (same tuple position and same replacement string) so the predicate, the scrub and the existing rule harness are unchanged at their boundary; bearer, prefix and structured-token rules are untouched."
+  }
+ ],
+ "notes": "Card t_b89e06b4. Round 2 of the scanner false-positive slice, cut after bundlebees#394's host design review (6238254954) found that round 1's exemption was punctuation-based: token=abc)def and token=abc]def stopped tripping, token=minted[\"token\"] still tripped and was redacted only at the head (token=[redacted]\"token\"]), and the round-1 tests covered neither. This contract replaces that approach with a syntax parse and pins both directions. Prototype: bundlebees_plugin/security.py alone, 10/10 in the contract test file, and tests/test_security.py 100/100 unchanged from base 25414640 (same-tree control). THREAT MODEL (mandatory for a gate/security contract, owner review policy 2026-12-07). Asset: the verify secret scan is the last automated stop before a worker patch reaches a branch, so it must not pass a credential written as literal data. Change under test: the assignment rule stops being one regex; it locates name+separator and classifies the value by a syntax parse (identifier, dotted chain, balanced groups, enclosing closer, arrow, function) instead of by punctuation. Adversary: a worker or implementer who writes a credential as literal data next to a secret-named target, including a short value carrying a bracket or parenthesis, hoping the exemption swallows it. Failure the change could introduce: (1) a literal that happens to parse as a reference expression becomes invisible - mitigated by requiring the WHOLE value to parse and by AC-003's punctuation shapes; (2) a tripping value partially redacted, leaving the credential suffix visible in logs and refusal records - covered by AC-004; (3) exemption widening to bare identifiers in the tight/data position - AC-008 keeps that arm; (4) regression of the existing exemptions, which would refuse honest patches - AC-005. Residual, disclosed and unchanged: a short unquoted credential written as an identifier (e.g. token=abcdef123456) is exempt when it is spaced and identifier-shaped; the tight form still trips. Out of scope, needs its own reproducer: the card title's __main__/sys.exit half, which does not reproduce at the predicate layer.",
+ "risk": {
+  "tier": "medium",
+  "blast_radius": "the refusal behavior of the verify secret scan for secret-named assignments; nothing that dispatches, merges or deploys changes",
+  "reasons": [
+   "the assignment rule stops being a single regex, so a parser bug could hide a literal - every literal, long-key, tight-separator, placeholder and bearer arm carries its own regression AC",
+   "a partial redaction leaves credential material in refusal records and logs - AC-004 asserts the whole value is redacted",
+   "a narrower parse could resurrect the false positives and keep spending counting attempts on honest patches"
+  ]
+ },
+ "source_rev": "c77641a91a8db8a593e8462d3fc51a057e24762f",
+ "title": "Secret scan: classify assignment values by syntax, and redact a tripping value whole",
+ "outcome": {
+  "summary": "The verify secret scan's assignment rule classifies a value by syntax instead of punctuation: code references stay exempt at any spacing, literals that merely contain a bracket or parenthesis still trip, and a tripping value is redacted whole.",
+  "observable_behavior": [
+   "a patch that reads a secret from a dict, environment, header or config subscript verifies instead of being refused with secret_detected, at tight and spaced separator spacing",
+   "a patch that passes a secret as a keyword argument or as a function default verifies instead of being refused with secret_detected",
+   "a patch carrying a punctuation-bearing literal such as token=abc)def or token=abc]def is still refused with secret_detected, and the refusal redacts the whole value with no visible suffix",
+   "a quoted, unquoted or 32-character mixed credential literal is still refused, and a logfmt/dotenv-style bare identifier written flush against a secret-named separator is still refused"
+  ]
+ },
+ "scope": {
+  "assigned_files": [
+   "bundlebees_plugin/security.py"
+  ],
+  "prohibited": [
+   "CHANGELOG.md",
+   ".rizzstack/**",
+   ".github/**",
+   "slop-baseline.json",
+   "bundlebees_plugin/cli.py",
+   "bundlebees_plugin/contracts.py",
+   "bundlebees_plugin/contract_gate.py",
+   "tests/**"
+  ],
+  "read_only": [
+   "tests/test_secret_scan_added_lines.py",
+   "tests/test_secret_scan_archives.py"
+  ],
+  "test_files": [
+   "tests/test_secret_scan_code_references.py"
+  ]
+ },
+ "supersedes": [
+  "b6a8fab413a4b3bf6f5a86586752d592b14c97c6e757b77e780245ca1cddc769"
+ ],
+ "targets": [
+  {
+   "base": "25414640d4fe65e2c60b76037103cf4f3ba7c1f0",
+   "red": "c77641a91a8db8a593e8462d3fc51a057e24762f",
+   "red_branch": "red/secret-scan-code-ref-fp-r2",
+   "repo": "mojomast/bundlebees"
+  }
+ ],
+ "tdd": {
+  "applicable": true,
+  "test_first": true
+ },
+ "verification": {
+  "commands": [
+   "env -u PYTHONPATH -u VIRTUAL_ENV -u WORKFLOW_SRC python3 -m pytest -q -p no:cacheprovider tests/test_secret_scan_code_references.py tests/test_secret_scan_added_lines.py tests/test_secret_scan_archives.py",
+   "env -u PYTHONPATH -u VIRTUAL_ENV -u WORKFLOW_SRC python3 -m pytest -q -p no:cacheprovider tests"
+  ],
+  "independent": true,
+  "integration": true
+ }
+}
