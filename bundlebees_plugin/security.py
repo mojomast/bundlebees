@@ -208,22 +208,15 @@ def _arrow_with_body(text: str, start: int) -> bool:
     return bool(body) and body[0] not in ";,)]}"
 
 
-def _parse_reference_end(text: str, start: int, enclosing: list[str]) -> tuple[int, int] | None:
-    """``(value_end, chain_end)`` when the value at ``start`` is a code reference.
+def _consume_reference_chain(
+    text: str, index: int, expected: list[str]
+) -> tuple[int, int] | None:
+    """Walk the ``.chain``/``(group)``/``[subscript]`` tail of a reference.
 
-    The parse runs over the whole line, so a balanced group whose interior
-    carries quotes (``minted["token"]``) is consumed whole instead of being cut
-    at the quote by the raw value boundary. ``chain_end`` is the end of the
-    identifier/chain/groups part BEFORE any enclosing closer is consumed, so the
-    bare-identifier and long-key checks look at the value itself and not at the
-    punctuation that closes an enclosing construct. ``None`` means the value is
-    not a reference and is therefore literal data.
+    ``expected`` is consumed in place, so an enclosing closer is popped exactly
+    once. ``None`` means the tail is malformed (a mismatched or missing closer,
+    a dot with no identifier after it) and the value is therefore literal data.
     """
-    expected = list(enclosing)
-    match = _IDENTIFIER_RE.match(text, start)
-    if not match:
-        return None
-    index = match.end()
     chain_end = index
     while index < len(text):
         char = text[index]
@@ -247,13 +240,43 @@ def _parse_reference_end(text: str, start: int, enclosing: list[str]) -> tuple[i
             index += 1
             continue
         break
-    if index >= len(text) or _ends_value(text[index]) or text[index] in _QUOTE_CHARS:
-        return index, chain_end
+    return index, chain_end
+
+
+def _ends_reference(text: str, index: int) -> bool:
+    """True when ``index`` is a legitimate end for a code reference."""
+    if index >= len(text):
+        return True
+    if _ends_value(text[index]) or text[index] in _QUOTE_CHARS:
+        return True
     # A statement colon that ends the line (``def relay(*, token=None):``) is
     # not part of the value; a colon followed by more text is (``abc:def``).
-    if text[index] == ":" and (index + 1 >= len(text) or _ends_value(text[index + 1])):
-        return index, chain_end
-    return None
+    return text[index] == ":" and (
+        index + 1 >= len(text) or _ends_value(text[index + 1])
+    )
+
+
+def _parse_reference_end(text: str, start: int, enclosing: list[str]) -> tuple[int, int] | None:
+    """``(value_end, chain_end)`` when the value at ``start`` is a code reference.
+
+    The parse runs over the whole line, so a balanced group whose interior
+    carries quotes (``minted["token"]``) is consumed whole instead of being cut
+    at the quote by the raw value boundary. ``chain_end`` is the end of the
+    identifier/chain/groups part BEFORE any enclosing closer is consumed, so the
+    bare-identifier and long-key checks look at the value itself and not at the
+    punctuation that closes an enclosing construct. ``None`` means the value is
+    not a reference and is therefore literal data.
+    """
+    match = _IDENTIFIER_RE.match(text, start)
+    if not match:
+        return None
+    tail = _consume_reference_chain(text, match.end(), list(enclosing))
+    if tail is None:
+        return None
+    index, chain_end = tail
+    if not _ends_reference(text, index):
+        return None
+    return index, chain_end
 
 
 def _is_call_context(text: str, position: int) -> bool:
@@ -291,6 +314,66 @@ def _advance_delimiter_state(
     return position
 
 
+def _quoted_value_span(text: str, start: int) -> tuple[int, int] | None:
+    """Span of a quoted value that carries literal credential material."""
+    end, terminated = _scan_quoted(text, start)
+    if not terminated:
+        return (start, end) if end > start else None
+    inner = text[start + 1 : end - 1]
+    if inner and not _is_single_placeholder(inner):
+        return start, end
+    return None
+
+
+def _reference_value_span(
+    text: str, start: int, stack: list[tuple[str, bool]], tight: bool
+) -> tuple[bool, tuple[int, int] | None]:
+    """``(is_reference, span)`` for the value at ``start``.
+
+    ``span`` is set only when a genuine code reference still trips: the
+    tight-separator data style (logfmt/dotenv) outside any call or dict, or the
+    high-entropy long-key class.
+    """
+    enclosing = [_OPENERS[opener] for opener, _ in stack]
+    parsed = _parse_reference_end(text, start, enclosing)
+    if parsed is None:
+        return False, None
+    reference_end, chain_end = parsed
+    value = text[start:chain_end]
+    bare = _IDENTIFIER_RE.fullmatch(value) is not None
+    # The tight-separator arm is the logfmt/dotenv data style. Inside an
+    # enclosing call or dict the tight form is a keyword argument, so it
+    # keeps the code-reference exemption.
+    in_call = any(is_call for _, is_call in stack)
+    if not (tight and bare and not in_call) and not (
+        bare and _is_high_entropy_identifier(value)
+    ):
+        return True, None
+    return True, (start, reference_end)
+
+
+def _assignment_value_span(
+    text: str, start: int, stack: list[tuple[str, bool]], tight: bool
+) -> tuple[int, int] | None:
+    """The ``(start, end)`` span the assignment rule trips at ``start``."""
+    if text[start] in _QUOTE_CHARS:
+        return _quoted_value_span(text, start)
+    if _arrow_with_body(text, start):
+        return None
+    if _arrow_no_body(text, start):
+        return start, len(text)
+    if text.startswith(_REDACTION_MARKER, start):
+        # The scrub is idempotent: an existing marker is not credential
+        # material, so re-scrubbing already-masked evidence (the refusal
+        # message quotes its own excerpt) cannot grow a span past it.
+        return None
+    is_reference, span = _reference_value_span(text, start, stack, tight)
+    if is_reference:
+        return span
+    end = _value_end(text, start)
+    return (start, end) if end > start else None
+
+
 def _assignment_hits(text: str) -> list[tuple[int, int]]:
     """Return the ``(start, end)`` span of every value the assignment rule trips.
 
@@ -303,61 +386,17 @@ def _assignment_hits(text: str) -> list[tuple[int, int]]:
     scan_from = 0
     stack: list[tuple[str, bool]] = []
     for match in _ASSIGNMENT_TARGET_RE.finditer(text):
-        if match.start() < cursor:
-            continue
         start = match.end()
-        if start >= len(text):
+        if match.start() < cursor or start >= len(text):
             continue
         scan_from = _advance_delimiter_state(text, scan_from, start, stack)
-        enclosing = [_OPENERS[opener] for opener, _ in stack]
         tight = not match.group(2)[-1].isspace()
-        if text[start] in _QUOTE_CHARS:
-            end, terminated = _scan_quoted(text, start)
-            if not terminated:
-                if end > start:
-                    hits.append((start, end))
-                    cursor = end
-                    scan_from = end
-                continue
-            inner = text[start + 1 : end - 1]
-            if inner and not _is_single_placeholder(inner):
-                hits.append((start, end))
-                cursor = end
-                scan_from = end
+        span = _assignment_value_span(text, start, stack, tight)
+        if span is None:
             continue
-        if _arrow_with_body(text, start):
-            continue
-        if _arrow_no_body(text, start):
-            hits.append((start, len(text)))
-            cursor = len(text)
-            scan_from = len(text)
-            continue
-        if text.startswith(_REDACTION_MARKER, start):
-            # The scrub is idempotent: an existing marker is not credential
-            # material, so re-scrubbing already-masked evidence (the refusal
-            # message quotes its own excerpt) cannot grow a span past it.
-            continue
-        parsed = _parse_reference_end(text, start, enclosing)
-        if parsed is not None:
-            reference_end, chain_end = parsed
-            value = text[start:chain_end]
-            bare = _IDENTIFIER_RE.fullmatch(value) is not None
-            # The tight-separator arm is the logfmt/dotenv data style. Inside an
-            # enclosing call or dict the tight form is a keyword argument, so it
-            # keeps the code-reference exemption.
-            in_call = any(is_call for _, is_call in stack)
-            if not (tight and bare and not in_call) and not (bare and _is_high_entropy_identifier(value)):
-                continue
-            hits.append((start, reference_end))
-            cursor = reference_end
-            scan_from = reference_end
-            continue
-        end = _value_end(text, start)
-        if end <= start:
-            continue
-        hits.append((start, end))
-        cursor = end
-        scan_from = end
+        hits.append(span)
+        cursor = span[1]
+        scan_from = span[1]
     return hits
 
 
