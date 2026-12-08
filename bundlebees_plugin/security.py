@@ -256,7 +256,23 @@ def _parse_reference_end(text: str, start: int, enclosing: list[str]) -> tuple[i
     return None
 
 
-def _advance_delimiter_state(text: str, position: int, end: int, stack: list[str]) -> int:
+def _is_call_context(text: str, position: int) -> bool:
+    """True when the opener at ``position`` follows a callee or a subscript.
+
+    ``post(url, token=x)`` and ``items[token=x]`` open a call/subscript context;
+    a paren that starts a prose parenthetical (``(token=abc``) does not, which is
+    what keeps a credential written in an evidence message from being read as a
+    keyword argument.
+    """
+    index = position - 1
+    while index >= 0 and text[index].isspace():
+        index -= 1
+    return index >= 0 and (text[index].isalnum() or text[index] in "_$)]")
+
+
+def _advance_delimiter_state(
+    text: str, position: int, end: int, stack: list[tuple[str, bool]]
+) -> int:
     """Advance the shared opener stack from ``position`` to ``end``.
 
     Called once per assignment in line order, so the whole line is walked once:
@@ -268,8 +284,8 @@ def _advance_delimiter_state(text: str, position: int, end: int, stack: list[str
             position = _scan_quoted(text, position)[0]
             continue
         if char in _OPENERS:
-            stack.append(char)
-        elif char in _CLOSERS and stack and stack[-1] == _CLOSERS[char]:
+            stack.append((char, _is_call_context(text, position)))
+        elif char in _CLOSERS and stack and stack[-1][0] == _CLOSERS[char]:
             stack.pop()
         position += 1
     return position
@@ -285,7 +301,7 @@ def _assignment_hits(text: str) -> list[tuple[int, int]]:
     hits: list[tuple[int, int]] = []
     cursor = 0
     scan_from = 0
-    stack: list[str] = []
+    stack: list[tuple[str, bool]] = []
     for match in _ASSIGNMENT_TARGET_RE.finditer(text):
         if match.start() < cursor:
             continue
@@ -293,7 +309,7 @@ def _assignment_hits(text: str) -> list[tuple[int, int]]:
         if start >= len(text):
             continue
         scan_from = _advance_delimiter_state(text, scan_from, start, stack)
-        enclosing = [_OPENERS[opener] for opener in stack]
+        enclosing = [_OPENERS[opener] for opener, _ in stack]
         tight = not match.group(2)[-1].isspace()
         if text[start] in _QUOTE_CHARS:
             end, terminated = _scan_quoted(text, start)
@@ -329,7 +345,8 @@ def _assignment_hits(text: str) -> list[tuple[int, int]]:
             # The tight-separator arm is the logfmt/dotenv data style. Inside an
             # enclosing call or dict the tight form is a keyword argument, so it
             # keeps the code-reference exemption.
-            if not (tight and bare and not stack) and not (bare and _is_high_entropy_identifier(value)):
+            in_call = any(is_call for _, is_call in stack)
+            if not (tight and bare and not in_call) and not (bare and _is_high_entropy_identifier(value)):
                 continue
             hits.append((start, reference_end))
             cursor = reference_end
