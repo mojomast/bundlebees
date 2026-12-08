@@ -45,6 +45,7 @@ __all__ = [
     "added_interfaces",
     "is_prohibited",
     "contract_from_brief",
+    "fix_round_pr",
     "check_brief_against_contract",
 ]
 
@@ -695,6 +696,19 @@ def contract_from_brief(brief: Mapping[str, Any]) -> dict[str, Any] | None:
     return contract if isinstance(contract, Mapping) else None
 
 
+def fix_round_pr(brief: Mapping[str, Any]) -> int | None:
+    """Return the PR label of an exactly shaped, positive-integer fix round."""
+    if not isinstance(brief, Mapping):
+        return None
+    fix_round = brief.get("fix_round")
+    if not isinstance(fix_round, dict) or set(fix_round) != {"pr"}:
+        return None
+    pr = fix_round["pr"]
+    if isinstance(pr, bool) or not isinstance(pr, int) or pr < 1:
+        return None
+    return pr
+
+
 def check_brief_against_contract(
     brief: Mapping[str, Any], contract: Mapping[str, Any]
 ) -> None:
@@ -705,7 +719,7 @@ def check_brief_against_contract(
         not isinstance(brief_rev, str)
         or not isinstance(contract_rev, str)
         or brief_rev.lower() != contract_rev.lower()
-    ):
+    ) and fix_round_pr(brief) is None:
         raise ContractError(
             "stale_revision",
             "brief.source_rev does not match contract.source_rev",

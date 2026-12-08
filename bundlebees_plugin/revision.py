@@ -362,6 +362,36 @@ def check_branch_descends(
         )
 
 
+def check_fix_round_base(
+    workdir: Path,
+    red: str,
+    source_rev: str,
+    test_files: Sequence[str],
+    run_git: RunGit = default_run_git,
+) -> None:
+    """Require a fix round to descend from RED without changing frozen tests."""
+    ancestor = run_git(
+        ["merge-base", "--is-ancestor", red, source_rev],
+        Path(workdir),
+        check=False,
+    )
+    if ancestor.returncode != 0:
+        raise RevisionError(
+            "fix_round_diverged",
+            "the fix-round source_rev does not descend from the contract's RED",
+            "Build the fix round on the leased branch head after the contract's RED.",
+        )
+    for path in test_files:
+        red_blob = _blob_at(run_git, Path(workdir), red, path)
+        source_blob = _blob_at(run_git, Path(workdir), source_rev, path)
+        if red_blob is None or red_blob != source_blob:
+            raise RevisionError(
+                "fix_round_tests_changed",
+                f"the frozen test file {path!r} differs between RED and source_rev",
+                "Restore the approved test files from the contract's RED and retry.",
+            )
+
+
 def head_sha(workdir: Path, run_git: RunGit = default_run_git) -> str:
     """Return the full HEAD commit id."""
     proc = run_git(["rev-parse", "HEAD"], Path(workdir))

@@ -3315,6 +3315,29 @@ def _cmd_verify_landed(ctx: Any, args: Any) -> int:
     return 0
 
 
+def _check_fix_round_revision(
+    workdir: Path,
+    contract: Mapping[str, Any],
+    source_rev: str,
+) -> None:
+    red = str(contract.get("source_rev") or "")
+    if source_rev.casefold() == red.casefold():
+        return
+    if revision.head_sha(workdir).casefold() != source_rev.casefold():
+        raise revision.RevisionError(
+            "fix_round_not_at_head",
+            "the fix-round source_rev is not the leased branch HEAD",
+            "Build the fix round on the current leased branch HEAD and retry.",
+        )
+    scope = contract.get("scope") if isinstance(contract.get("scope"), Mapping) else {}
+    revision.check_fix_round_base(
+        workdir,
+        red,
+        source_rev,
+        list(scope.get("test_files") or []),
+    )
+
+
 def _cmd_verify(ctx: Any, args: Any) -> int:
     from . import verify_local
 
@@ -3470,6 +3493,8 @@ def _cmd_verify(ctx: Any, args: Any) -> int:
             revision.check_source_rev(workdir, source_rev)
             revision.check_applies_at(workdir, source_rev, patch)
             revision.check_branch_descends(workdir, source_rev)
+            if acdd_state is not None:
+                _check_fix_round_revision(workdir, acdd_state["contract"], source_rev)
         except revision.RevisionError as exc:
             raise _as_cli_error(exc) from exc
 
