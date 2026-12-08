@@ -83,8 +83,14 @@ _QUOTE_CHARS = "\"'"
 # value run; a colon does NOT (round 2 ended a reference at a colon but not a
 # literal, which is how `token = abc:def` came out exempt while the tight form
 # was redacted only at the head).
-_VALUE_TERMINATORS = frozenset(" \t,;")
+_VALUE_PUNCT_TERMINATORS = frozenset(",;")
 _HIGH_ENTROPY_MIN = 32
+_REDACTION_MARKER = "[redacted]"
+
+
+def _ends_value(char: str) -> bool:
+    """A value run ends at any whitespace (newlines included) or at ``,``/``;``."""
+    return char.isspace() or char in _VALUE_PUNCT_TERMINATORS
 
 
 def _scan_quoted(text: str, start: int) -> tuple[int, bool]:
@@ -108,32 +114,25 @@ def _scan_quoted(text: str, start: int) -> tuple[int, bool]:
 
 
 def _value_end(text: str, start: int) -> int:
-    """The single value boundary used by detection and scrubbing."""
-    if start >= len(text):
-        return start
-    if text[start] in _QUOTE_CHARS:
-        return _scan_quoted(text, start)[0]
+    """The single value boundary used by detection and scrubbing.
+
+    A quoted segment inside the run is consumed whole (escapes honoured), so a
+    literal that merely contains a quote is covered by ONE span: detection and
+    scrubbing can never disagree about how much of it to redact.
+    """
     index = start
-    while index < len(text) and text[index] not in _VALUE_TERMINATORS and text[index] not in _QUOTE_CHARS:
-        index += 1
-    return index
-
-
-def _enclosing_closers(text: str, end: int) -> list[str]:
-    """Closers still expected for openers left unclosed in ``text[:end]``."""
-    stack: list[str] = []
-    index = 0
-    while index < end:
+    while index < len(text):
         char = text[index]
         if char in _QUOTE_CHARS:
-            index = _scan_quoted(text, index)[0]
+            end, terminated = _scan_quoted(text, index)
+            if not terminated:
+                return len(text)
+            index = end
             continue
-        if char in _OPENERS:
-            stack.append(char)
-        elif char in _CLOSERS and stack and stack[-1] == _CLOSERS[char]:
-            stack.pop()
+        if _ends_value(char):
+            break
         index += 1
-    return [_OPENERS[opener] for opener in stack]
+    return index
 
 
 def _match_group(text: str, start: int) -> tuple[int, bool]:
@@ -192,6 +191,11 @@ def _arrow_no_body(text: str, start: int) -> bool:
 
 
 def _arrow_with_body(text: str, start: int) -> bool:
+    """True for an arrow whose body actually starts before the statement ends.
+
+    ``() => ;`` and ``() =>)`` are not bodies: a terminator or a closer there
+    means the arrow is incomplete, and incomplete shapes fail closed.
+    """
     if text[start] != "(":
         return False
     end, ok = _match_group(text, start)
@@ -200,22 +204,27 @@ def _arrow_with_body(text: str, start: int) -> bool:
     rest = text[end:].lstrip()
     if not rest.startswith("=>"):
         return False
-    return bool(rest[2:].strip())
+    body = rest[2:].lstrip()
+    return bool(body) and body[0] not in ";,)]}"
 
 
-def _parse_reference_end(text: str, start: int, enclosing: list[str]) -> int | None:
-    """End index when the value at ``start`` parses as a code reference.
+def _parse_reference_end(text: str, start: int, enclosing: list[str]) -> tuple[int, int] | None:
+    """``(value_end, chain_end)`` when the value at ``start`` is a code reference.
 
     The parse runs over the whole line, so a balanced group whose interior
     carries quotes (``minted["token"]``) is consumed whole instead of being cut
-    at the quote by the raw value boundary. ``None`` means the value is not a
-    reference and is therefore literal data.
+    at the quote by the raw value boundary. ``chain_end`` is the end of the
+    identifier/chain/groups part BEFORE any enclosing closer is consumed, so the
+    bare-identifier and long-key checks look at the value itself and not at the
+    punctuation that closes an enclosing construct. ``None`` means the value is
+    not a reference and is therefore literal data.
     """
     expected = list(enclosing)
     match = _IDENTIFIER_RE.match(text, start)
     if not match:
         return None
     index = match.end()
+    chain_end = index
     while index < len(text):
         char = text[index]
         if char == ".":
@@ -223,11 +232,13 @@ def _parse_reference_end(text: str, start: int, enclosing: list[str]) -> int | N
             if not match:
                 return None
             index = match.end()
+            chain_end = index
             continue
         if char in _OPENERS:
             index, ok = _match_group(text, index)
             if not ok:
                 return None
+            chain_end = index
             continue
         if char in _CLOSERS:
             if not expected or expected[-1] != char:
@@ -236,13 +247,32 @@ def _parse_reference_end(text: str, start: int, enclosing: list[str]) -> int | N
             index += 1
             continue
         break
-    if index >= len(text) or text[index] in _VALUE_TERMINATORS or text[index] in _QUOTE_CHARS:
-        return index
+    if index >= len(text) or _ends_value(text[index]) or text[index] in _QUOTE_CHARS:
+        return index, chain_end
     # A statement colon that ends the line (``def relay(*, token=None):``) is
     # not part of the value; a colon followed by more text is (``abc:def``).
-    if text[index] == ":" and (index + 1 >= len(text) or text[index + 1] in _VALUE_TERMINATORS):
-        return index
+    if text[index] == ":" and (index + 1 >= len(text) or _ends_value(text[index + 1])):
+        return index, chain_end
     return None
+
+
+def _advance_delimiter_state(text: str, position: int, end: int, stack: list[str]) -> int:
+    """Advance the shared opener stack from ``position`` to ``end``.
+
+    Called once per assignment in line order, so the whole line is walked once:
+    enclosing contexts cost linear time, not a rescan per assignment.
+    """
+    while position < end:
+        char = text[position]
+        if char in _QUOTE_CHARS:
+            position = _scan_quoted(text, position)[0]
+            continue
+        if char in _OPENERS:
+            stack.append(char)
+        elif char in _CLOSERS and stack and stack[-1] == _CLOSERS[char]:
+            stack.pop()
+        position += 1
+    return position
 
 
 def _assignment_hits(text: str) -> list[tuple[int, int]]:
@@ -254,12 +284,16 @@ def _assignment_hits(text: str) -> list[tuple[int, int]]:
     """
     hits: list[tuple[int, int]] = []
     cursor = 0
+    scan_from = 0
+    stack: list[str] = []
     for match in _ASSIGNMENT_TARGET_RE.finditer(text):
         if match.start() < cursor:
             continue
         start = match.end()
         if start >= len(text):
             continue
+        scan_from = _advance_delimiter_state(text, scan_from, start, stack)
+        enclosing = [_OPENERS[opener] for opener in stack]
         tight = not match.group(2)[-1].isspace()
         if text[start] in _QUOTE_CHARS:
             end, terminated = _scan_quoted(text, start)
@@ -267,32 +301,46 @@ def _assignment_hits(text: str) -> list[tuple[int, int]]:
                 if end > start:
                     hits.append((start, end))
                     cursor = end
+                    scan_from = end
                 continue
             inner = text[start + 1 : end - 1]
             if inner and not _is_single_placeholder(inner):
                 hits.append((start, end))
                 cursor = end
+                scan_from = end
             continue
         if _arrow_with_body(text, start):
             continue
         if _arrow_no_body(text, start):
             hits.append((start, len(text)))
             cursor = len(text)
+            scan_from = len(text)
             continue
-        reference_end = _parse_reference_end(text, start, _enclosing_closers(text, start))
-        if reference_end is not None:
-            value = text[start:reference_end]
+        if text.startswith(_REDACTION_MARKER, start):
+            # The scrub is idempotent: an existing marker is not credential
+            # material, so re-scrubbing already-masked evidence (the refusal
+            # message quotes its own excerpt) cannot grow a span past it.
+            continue
+        parsed = _parse_reference_end(text, start, enclosing)
+        if parsed is not None:
+            reference_end, chain_end = parsed
+            value = text[start:chain_end]
             bare = _IDENTIFIER_RE.fullmatch(value) is not None
-            if not (tight and bare) and not (bare and _is_high_entropy_identifier(value)):
+            # The tight-separator arm is the logfmt/dotenv data style. Inside an
+            # enclosing call or dict the tight form is a keyword argument, so it
+            # keeps the code-reference exemption.
+            if not (tight and bare and not stack) and not (bare and _is_high_entropy_identifier(value)):
                 continue
             hits.append((start, reference_end))
             cursor = reference_end
+            scan_from = reference_end
             continue
         end = _value_end(text, start)
         if end <= start:
             continue
         hits.append((start, end))
         cursor = end
+        scan_from = end
     return hits
 
 

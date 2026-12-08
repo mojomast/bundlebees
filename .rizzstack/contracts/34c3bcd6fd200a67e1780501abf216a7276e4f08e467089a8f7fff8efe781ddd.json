@@ -1,0 +1,181 @@
+{
+ "contract_version": "acdd/1",
+ "id": "secret-scan-code-ref-fp-r3",
+ "title": "Secret scan: one fail-closed value boundary, shared by detection and scrubbing",
+ "outcome": {
+  "summary": "The verify secret scan's assignment rule decides a value's shape with one stack-checked syntax parse whose span function is shared by the predicate and the scrub: code references stay exempt at any spacing, incomplete or unbalanced shapes fail closed, quoted values are scanned with escapes and exactly one placeholder, and every redaction covers the whole value with merged, never overlapping spans.",
+  "observable_behavior": [
+   "a patch that reads a secret from a dict, environment, header or config subscript verifies instead of being refused with secret_detected, at tight and spaced spacing, and the refusal path no longer redacts part of such a line",
+   "a patch carrying an incomplete code shape (f(a]b), abc}, f(a, [a), f(a)b)) or an arrow with no body is refused with secret_detected, and the refusal redacts the whole value",
+   "a line whose value opens a quote that never closes, or carries two bracketed placeholder segments, is refused; a single placeholder and an empty quoted value are exempt",
+   "a value written token = abc:def is refused and redacted whole rather than exempt at the spaced form or redacted only at the head at the tight form",
+   "an assignment nested inside a quoted value, or two assignments on one line, produce exactly one marker each",
+   "every previously pinned literal, long-key, tight-separator, bearer and prefix trip still trips"
+  ]
+ },
+ "scope": {
+  "assigned_files": [
+   "bundlebees_plugin/security.py"
+  ],
+  "prohibited": [
+   "CHANGELOG.md",
+   ".rizzstack/**",
+   ".github/**",
+   "slop-baseline.json",
+   "bundlebees_plugin/cli.py",
+   "bundlebees_plugin/contracts.py",
+   "bundlebees_plugin/contract_gate.py",
+   "tests/**"
+  ],
+  "read_only": [
+   "tests/test_secret_scan_added_lines.py",
+   "tests/test_secret_scan_archives.py",
+   "tests/test_security.py"
+  ],
+  "test_files": [
+   "tests/test_secret_scan_code_references.py"
+  ]
+ },
+ "targets": [
+  {
+   "repo": "mojomast/bundlebees",
+   "base": "25414640d4fe65e2c60b76037103cf4f3ba7c1f0",
+   "red": "e5fab6469dcf28f2126a4870eb604d3f3374671f",
+   "red_branch": "red/secret-scan-code-ref-fp-r3"
+  }
+ ],
+ "tdd": {
+  "applicable": true,
+  "test_first": true
+ },
+ "verification": {
+  "commands": [
+   "env -u PYTHONPATH -u VIRTUAL_ENV -u WORKFLOW_SRC python3 -m pytest -q -p no:cacheprovider tests/test_secret_scan_code_references.py tests/test_security.py tests/test_secret_scan_added_lines.py tests/test_secret_scan_archives.py tests/test_report_and_secret_leftovers.py",
+   "env -u PYTHONPATH -u VIRTUAL_ENV -u WORKFLOW_SRC python3 -m pytest -q -p no:cacheprovider tests"
+  ],
+  "independent": true,
+  "integration": true
+ },
+ "interfaces": [
+  {
+   "change": "modify",
+   "kind": "module",
+   "name": "bundlebees_plugin.security",
+   "notes": "The assignment rule stops being a regular expression over the value. _ASSIGNMENT_TARGET_RE locates the secret-named target and its separator only. One span function (_assignment_hits, built on _value_end and _scan_quoted) decides where a value begins and ends and yields the tripping spans; both the predicate (via a duck-typed rule object's search) and the scrub (via its sub) call it, so detection and redaction cannot disagree. Balanced groups are tracked with a stack in _match_group, so a mismatched, unclosed or orphan closer yields no reference and the value trips. A quote is scanned with escapes and reports termination, so an unterminated quote fails closed rather than being sliced short. A placeholder is exactly one angle-bracket segment. Spans are emitted in order with the cursor advanced past each, so they never overlap. The rule keeps its single identity and replacement string in _SECRET_PATTERNS; bearer, prefix and structured-token rules are untouched. Enclosing contexts come from ONE monotone delimiter pass per line (state carried across assignments), so the cost stays linear. A value span consumes a quoted segment whole (escapes honoured), so a failed group holding a quote is redacted with its quoted contents. An existing [redacted] marker is never re-matched, so re-scrubbing already-masked evidence (the refusal message quotes its own excerpt) is idempotent."
+  }
+ ],
+ "evidence_required": [
+  "red",
+  "green",
+  "review"
+ ],
+ "authorization": {
+  "human_gates": [
+   "merge",
+   "tag",
+   "release",
+   "deploy",
+   "publish"
+  ],
+  "not_authorized": [
+   "merge",
+   "tag",
+   "release",
+   "deploy",
+   "publish",
+   "restart",
+   "force-push",
+   "branch deletion",
+   "edit approved tests"
+  ]
+ },
+ "risk": {
+  "tier": "medium",
+  "blast_radius": "the refusal behavior of the verify secret scan for secret-named assignments; nothing that dispatches, merges or deploys changes",
+  "reasons": [
+   "the assignment rule stops being a single regex, so a parser bug could hide a literal - every literal, long-key, tight-separator, placeholder and bearer arm carries its own regression AC",
+   "the parse is the only place a value boundary is computed; if detection and scrub diverged, a refusal would log a partially redacted value - AC-004 pins agreement explicitly",
+   "a narrower parse could resurrect the round-1/2 false positives and keep spending counting attempts on honest patches - AC-001 and AC-007 pin them"
+  ]
+ },
+ "notes": "Card t_b89e06b4. Round 3 of the scanner false-positive slice, cut after the round-2 design review (6238778223 on bundlebees#395) found six defects in the hand-rolled parse: incomplete groups exempted (f(a]b), abc}, () => ), one value boundary that disagreed between detection and scrubbing (abc:def), quote scanning that was not escape-aware and accepted multiple placeholders, and overlapping spans that produced two adjacent markers. This contract replaces the classifier with one span function shared by both paths and pins each defect as its own AC. THREAT MODEL (mandatory for a gate/security contract, owner review policy 2026-12-07). Asset: the verify secret scan is the last automated stop before a worker patch reaches a branch, so it must not pass a credential written as literal data. Change under test: the assignment rule's value classification becomes a stack-checked parse with one shared boundary. Adversary: a worker or implementer who writes a credential as literal data next to a secret-named target, including a short value carrying a bracket, parenthesis, colon or quote, hoping the exemption or the boundary swallows it. Failure the change could introduce: (1) a literal that parses as a reference is exempted - AC-002/AC-006 close the incomplete-group, orphan-closer, colon and punctuation classes; (2) a refusal logs a partially redacted value - AC-003/AC-005 assert whole-value, single marker output; (3) the parse is slower than a regex and times out on a long line - it is linear over the line with no backtracking, and the existing oversize-file refusal is unchanged. OBJECT-LITERAL CLOSER, and the one approved test this round collides with it: the host's round-2 finding requires a closer with no opener (token = abc}) to TRIP. The approved acceptance test tests/test_secret_scan_added_lines.py::test_authorization_request_header_object_literal_does_not_trip pins the same shape as exempt (its fixture is `Authorization: authHeaderValue}` with no opening brace). tests/** is out of this slice's write scope and approved tests may not be edited, so the prototype implements the fail-closed rule and that ONE approved test fails at the design head. Resolving it needs an owner or delegated decision: either the fixture is repaired to carry the object literal's opening brace it is meant to represent, or the closer exemption is reinstated and the host's finding is recorded as accepted risk. No other approved test is affected. ROUND-1 HOST REVIEW (6239589011, head f70b648) and this revision: seven blocking findings. Four were code: (4) the literal fallback stopped at the first quote so a failed group holding quoted text could be refused but only partly redacted - the value span now consumes a quoted segment whole; (5) an arrow whose remainder was a statement terminator counted as having a body - the body must now start before `;`, `,` or a closer; (6) enclosing contexts were rescanned from index zero per assignment (quadratic) - the opener stack is now advanced once per line; (7) the bare-identifier and long-key checks saw the enclosing closer as punctuation, exempting a 32+ mixed identifier inside a call - the chain end is now captured before any enclosing closer is consumed. The other three were contract bookkeeping: `source_rev` is now the RED and the unresolvable `supersedes` reference (a draft that was never frozen) is dropped, with the lineage kept here. The review-binding finding is deferred to freeze, where the review block carries the approving line. Residual, disclosed: an arrow with no body trips but its `=>` tail is not redacted (`token = [redacted] => ;`), since the marker covers the value run and no credential material sits there.",
+ "source_rev": "e5fab6469dcf28f2126a4870eb604d3f3374671f",
+ "acceptance_criteria": [
+  {
+   "id": "AC-001",
+   "regression": false,
+   "statement": "Nine code-reference shapes stay exempt at any spacing and are returned unchanged by scrub: a tight and a spaced quoted-subscript dict read, an attribute-qualified subscript read, an environment subscript read, a config subscript read, a positional-plus-keyword call argument, an attribute-qualified call argument, a call argument passing a bare identifier, and a keyword-only function default. The parse runs over the whole line, so a balanced group carrying quotes is consumed whole rather than cut at the quote.",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_reference_shapes_do_not_trip_at_any_spacing",
+    "tests/test_secret_scan_code_references.py::test_reference_shapes_are_not_scrubbed"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-002",
+   "regression": false,
+   "statement": "Six incomplete or unbalanced code shapes fail CLOSED and are refused as the assignment rule with the whole value redacted: a mismatched inner delimiter f(a]b), a closer with no opener abc}, an arrow function with no body, an unclosed group f(a, a reversed pair [a), and an extra closer after a closed group f(a)b).",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_unbalanced_code_shapes_trip",
+    "tests/test_secret_scan_code_references.py::test_unbalanced_code_shapes_are_redacted_whole"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-003",
+   "regression": false,
+   "statement": "Quote scanning is escape-aware and a placeholder is exactly one angle-bracket segment: an unterminated double quote, a literal holding an escaped quote, and a value carrying two bracketed segments are each refused and redacted whole (no fragment survives after the marker), while a single placeholder and the empty quoted literals stay exempt and unscrubbed.",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_unterminated_and_multi_placeholder_quotes_trip",
+    "tests/test_secret_scan_code_references.py::test_escaped_quote_literal_is_redacted_whole",
+    "tests/test_secret_scan_code_references.py::test_single_placeholder_stays_exempt_and_unscrubbed"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-004",
+   "regression": true,
+   "statement": "Detection and scrubbing share one value boundary: a colon does not end a value run, so token = abc:def and token=abc:def are both refused with the whole value redacted, and across a ten-line corpus a line is refused by the assignment rule exactly when scrub changes it.",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_colon_does_not_split_a_value_run",
+    "tests/test_secret_scan_code_references.py::test_detection_and_scrub_share_one_boundary"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-005",
+   "regression": true,
+   "statement": "Redaction spans are merged and never overlap: an assignment nested inside a quoted value renders exactly one marker, and two secret-named assignments on one line each render exactly one marker.",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_nested_assignment_inside_a_quoted_value_is_redacted_once",
+    "tests/test_secret_scan_code_references.py::test_two_assignments_on_one_line_each_redact_once"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-006",
+   "regression": true,
+   "statement": "Literal credential material still trips and is redacted whole: punctuation-bearing literals, a punctuated password, a dashed token, quoted and unquoted credential literals, digit-led and base64-shaped values all report the assignment rule and lose the whole value in scrub output.",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_punctuation_bearing_literal_still_trips",
+    "tests/test_secret_scan_code_references.py::test_tripping_value_is_redacted_whole",
+    "tests/test_secret_scan_code_references.py::test_quoted_credential_literal_still_trips",
+    "tests/test_secret_scan_code_references.py::test_unquoted_credential_literal_still_trips"
+   ],
+   "verification": "test"
+  },
+  {
+   "id": "AC-007",
+   "regression": true,
+   "statement": "The arms that must not move are unchanged: existing code-reference exemptions (call chains, get(), method chains, self-target assignment, dict literal naming the secret, truthiness test, typed annotation, loadSecret call, arrow constant, function expression, placeholder and None literals, spaced short identifier), the tight-separator bare-identifier trip, the tight code-reference exemptions including the negative-control marker, placeholder and empty literals, and the bearer and prefix rules.",
+   "tests": [
+    "tests/test_secret_scan_code_references.py::test_existing_code_reference_exemptions_are_unchanged",
+    "tests/test_secret_scan_code_references.py::test_tight_separator_bare_identifier_literal_still_trips",
+    "tests/test_secret_scan_code_references.py::test_tight_code_references_stay_exempt",
+    "tests/test_secret_scan_code_references.py::test_placeholder_and_empty_literals_stay_exempt",
+    "tests/test_secret_scan_code_references.py::test_bearer_and_prefix_rules_are_unchanged"
+   ],
+   "verification": "test"
+  }
+ ]
+}
