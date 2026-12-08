@@ -11,14 +11,22 @@ that themselves carry a secret keyword (api_key, token, secret, password,
 passwd, pwd, authorization) but trips only on credential-shaped literal
 values. Code references and non-credential literals are exempt:
 
-- a quoted literal is credential-shaped when it is non-empty and is not one
-  angle-bracket placeholder. Empty strings and placeholder fixtures carry no
-  literal credential and stay exempt; other non-empty quoted literals retain
-  the conservative trip behavior;
-- an unquoted code reference is exempt: a bare identifier or dotted property
-  chain, including one followed by an object-literal closing brace, or a value
-  run containing a call parenthesis or an arrow. The credential enters at
-  runtime rather than appearing in the scanned source;
+- a quoted literal is credential-shaped when it is non-empty and is not exactly
+  one angle-bracket placeholder (``"<token>"``). Empty strings and placeholder
+  fixtures carry no literal credential and stay exempt; an unterminated quote,
+  an escaped quote, or a value carrying more than one bracketed segment is a
+  literal and trips;
+- an unquoted value is a code reference, and stays exempt, only when the WHOLE
+  value parses as one: an identifier, a dotted identifier chain, or such a
+  chain followed by balanced subscript/call/object groups, an arrow function
+  with a body, a ``function`` expression, or the closing bracket of an
+  enclosing construct whose opener appears earlier on the same line. Balanced
+  groups are tracked with a stack, so a mismatched or missing closer, an
+  unclosed opener, or a closer with no opener is not a reference and trips;
+- a value is delimited by ONE span function shared by detection and scrubbing:
+  whitespace, comma and semicolon end a run, a colon does not, and a quote is
+  scanned with escapes. A value that trips is redacted whole, and redaction
+  spans are merged, never overlapping;
 - the bare-identifier exemption with whitespace after the separator preserves
   source-style code references. In the tight separator position used by
   logfmt, dotenv/ini, and dense JSON, a bare identifier is instead carried
@@ -56,64 +64,280 @@ class UnsafeURLError(ValueError):
 # ---------------------------------------------------------------------------
 
 # Assignment rule: a name carrying a secret keyword trips only on a
-# credential-shaped literal value. Code references and non-credential literals
-# are exempt. See the module docstring for the complete boundary. The value
-# alternatives:
-#   non-empty quoted strings, except one angle-bracket placeholder
-#   special-led runs: first char cannot start a code identifier or reference
-#   "="-led runs that are not the arrow "=>"
-#   identifier-led runs with literal punctuation other than an object-literal
-#     closing brace, without a call parenthesis or an arrow; a closing brace
-#     after an identifier/property chain remains a code reference
-#   identifier-led runs that are high-entropy: 32+ identifier characters
-#     containing both a digit and a letter (the long-key class), which trip
-#     even though they are identifier-shaped
-#   bare identifier runs in the tight-separator position: when the value sits
-#     flush against the separator with no whitespace after it (logfmt, dotenv,
-#     dense JSON), the value is data, not a code reference, so a bare
-#     identifier trips there even though code-style spacing keeps the
-#     bare-identifier exemption. Call parens, arrows, and object-literal
-#     closing braces stay exempt in the tight position too.
-_ASSIGNMENT_SECRET_RE = re.compile(
+# credential-shaped literal value. The rule locates the secret-named target and
+# its separator; the value's shape is decided by the single span/parse path in
+# ``_assignment_hits`` below, which BOTH the predicate and the scrub use, so
+# detection and redaction can never disagree about where a value ends. See the
+# module docstring for the boundary.
+_ASSIGNMENT_TARGET_RE = re.compile(
     r"(?i)\b([A-Za-z0-9_.-]*?"
     r"(?:api[_-]?key|token|secret|password|passwd|pwd|authorization))"
     r"(\s*[:=]\s*)"
-    r"(?:\"(?!<[^<>\n]*>\")[^\"\n]+\""
-    r"|'(?!<[^<>\n]*>')[^'\n]+'"
-    r"|[^\s,;\"'A-Za-z_$=(][^\s,;\"']*"
-    r"|=(?!>)[^\s,;\"']*"
-    r"|[A-Za-z_$]"
-    r"(?=[^\s,;\"']*[^\s,;\"'A-Za-z0-9_$.}])"
-    r"(?![^\s,;\"']*\()"
-    r"(?![^\s,;\"']*=>)"
-    r"[^\s,;\"']*"
-    r"|[A-Za-z_$]"
-    r"(?=[^\s,;\"']*[^\s,;\"'A-Za-z0-9_$.}])"
-    r"(?![^\s,;\"']*\()"
-    r"(?![^\s,;\"']*=>)"
-    r"[^\s,;\"']*"
-    r"|(?=[A-Za-z_$])"
-    r"(?=[^\s,;\"']*[0-9])"
-    r"(?=[^\s,;\"']*[A-Za-z])"
-    r"(?=[^\s,;\"']*[A-Za-z0-9_$]{32,})"
-    r"[^\s,;\"']*"
-    # Tight-separator literal arm: the value sits flush against the separator
-    # (the lookbehind on ``=``/``:`` holds only when no whitespace followed
-    # it), which is data style, so a bare identifier value trips here even
-    # though the code-style spacing keeps it exempt. The trailing lookahead
-    # keeps dotted property chains and object-literal closing braces exempt,
-    # and the run guards keep calls and arrows exempt as in the other arms.
-    r"|(?<=[=:])"
-    r"(?![^\s,;\"']*\()"
-    r"(?![^\s,;\"']*=>)"
-    r"[A-Za-z_$][A-Za-z0-9_$]*"
-    r"(?![A-Za-z0-9_$.}])"
-    r")"
 )
+
+_IDENTIFIER_RE = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*")
+_OPENERS = {"(": ")", "[": "]", "{": "}"}
+_CLOSERS = {closer: opener for opener, closer in _OPENERS.items()}
+_QUOTE_CHARS = "\"'"
+# One value boundary for both paths: whitespace, comma and semicolon end a
+# value run; a colon does NOT (round 2 ended a reference at a colon but not a
+# literal, which is how `token = abc:def` came out exempt while the tight form
+# was redacted only at the head).
+_VALUE_TERMINATORS = frozenset(" \t,;")
+_HIGH_ENTROPY_MIN = 32
+
+
+def _scan_quoted(text: str, start: int) -> tuple[int, bool]:
+    """Return ``(end, terminated)`` for the quote that opens at ``start``.
+
+    Escapes are honoured (``"a\\"b"`` ends at the final quote). An unterminated
+    quote runs to the end of the text and reports ``terminated=False``, so the
+    caller fails closed instead of slicing the value short.
+    """
+    quote = text[start]
+    index = start + 1
+    while index < len(text):
+        char = text[index]
+        if char == "\\":
+            index += 2
+            continue
+        if char == quote:
+            return index + 1, True
+        index += 1
+    return len(text), False
+
+
+def _value_end(text: str, start: int) -> int:
+    """The single value boundary used by detection and scrubbing."""
+    if start >= len(text):
+        return start
+    if text[start] in _QUOTE_CHARS:
+        return _scan_quoted(text, start)[0]
+    index = start
+    while index < len(text) and text[index] not in _VALUE_TERMINATORS and text[index] not in _QUOTE_CHARS:
+        index += 1
+    return index
+
+
+def _enclosing_closers(text: str, end: int) -> list[str]:
+    """Closers still expected for openers left unclosed in ``text[:end]``."""
+    stack: list[str] = []
+    index = 0
+    while index < end:
+        char = text[index]
+        if char in _QUOTE_CHARS:
+            index = _scan_quoted(text, index)[0]
+            continue
+        if char in _OPENERS:
+            stack.append(char)
+        elif char in _CLOSERS and stack and stack[-1] == _CLOSERS[char]:
+            stack.pop()
+        index += 1
+    return [_OPENERS[opener] for opener in stack]
+
+
+def _match_group(text: str, start: int) -> tuple[int, bool]:
+    """Return ``(end, ok)`` for the balanced group opening at ``start``.
+
+    A mismatched inner closer (``f(a]b)``) or a missing closer (``f(a``) makes
+    ``ok`` false; the caller then treats the value as literal data.
+    """
+    expected = [_OPENERS[text[start]]]
+    index = start + 1
+    while index < len(text):
+        char = text[index]
+        if char in _QUOTE_CHARS:
+            index, terminated = _scan_quoted(text, index)
+            if not terminated:
+                return len(text), False
+            continue
+        if char in _OPENERS:
+            expected.append(_OPENERS[char])
+        elif char in _CLOSERS:
+            if not expected or expected[-1] != char:
+                return index, False
+            expected.pop()
+            if not expected:
+                return index + 1, True
+        index += 1
+    return len(text), False
+
+
+def _is_single_placeholder(value: str) -> bool:
+    if not (value.startswith("<") and value.endswith(">")):
+        return False
+    body = value[1:-1]
+    return "<" not in body and ">" not in body and "\n" not in body
+
+
+def _is_high_entropy_identifier(value: str) -> bool:
+    return (
+        len(value) >= _HIGH_ENTROPY_MIN
+        and any(char.isdigit() for char in value)
+        and any(char.isalpha() for char in value)
+    )
+
+
+def _arrow_no_body(text: str, start: int) -> bool:
+    """True when the value at ``start`` is an arrow function with no body."""
+    if text[start] != "(":
+        return False
+    end, ok = _match_group(text, start)
+    if not ok:
+        return False
+    rest = text[end:].lstrip()
+    if not rest.startswith("=>"):
+        return False
+    return not rest[2:].strip()
+
+
+def _arrow_with_body(text: str, start: int) -> bool:
+    if text[start] != "(":
+        return False
+    end, ok = _match_group(text, start)
+    if not ok:
+        return False
+    rest = text[end:].lstrip()
+    if not rest.startswith("=>"):
+        return False
+    return bool(rest[2:].strip())
+
+
+def _parse_reference_end(text: str, start: int, enclosing: list[str]) -> int | None:
+    """End index when the value at ``start`` parses as a code reference.
+
+    The parse runs over the whole line, so a balanced group whose interior
+    carries quotes (``minted["token"]``) is consumed whole instead of being cut
+    at the quote by the raw value boundary. ``None`` means the value is not a
+    reference and is therefore literal data.
+    """
+    expected = list(enclosing)
+    match = _IDENTIFIER_RE.match(text, start)
+    if not match:
+        return None
+    index = match.end()
+    while index < len(text):
+        char = text[index]
+        if char == ".":
+            match = _IDENTIFIER_RE.match(text, index + 1)
+            if not match:
+                return None
+            index = match.end()
+            continue
+        if char in _OPENERS:
+            index, ok = _match_group(text, index)
+            if not ok:
+                return None
+            continue
+        if char in _CLOSERS:
+            if not expected or expected[-1] != char:
+                return None
+            expected.pop()
+            index += 1
+            continue
+        break
+    if index >= len(text) or text[index] in _VALUE_TERMINATORS or text[index] in _QUOTE_CHARS:
+        return index
+    # A statement colon that ends the line (``def relay(*, token=None):``) is
+    # not part of the value; a colon followed by more text is (``abc:def``).
+    if text[index] == ":" and (index + 1 >= len(text) or text[index + 1] in _VALUE_TERMINATORS):
+        return index
+    return None
+
+
+def _assignment_hits(text: str) -> list[tuple[int, int]]:
+    """Return the ``(start, end)`` span of every value the assignment rule trips.
+
+    The same call decides the predicate and drives the scrub, and the spans are
+    emitted in order with the cursor advanced past each one, so redaction spans
+    never overlap (round 2 rendered ``"token=ZZZ"`` as two adjacent markers).
+    """
+    hits: list[tuple[int, int]] = []
+    cursor = 0
+    for match in _ASSIGNMENT_TARGET_RE.finditer(text):
+        if match.start() < cursor:
+            continue
+        start = match.end()
+        if start >= len(text):
+            continue
+        tight = not match.group(2)[-1].isspace()
+        if text[start] in _QUOTE_CHARS:
+            end, terminated = _scan_quoted(text, start)
+            if not terminated:
+                if end > start:
+                    hits.append((start, end))
+                    cursor = end
+                continue
+            inner = text[start + 1 : end - 1]
+            if inner and not _is_single_placeholder(inner):
+                hits.append((start, end))
+                cursor = end
+            continue
+        if _arrow_with_body(text, start):
+            continue
+        if _arrow_no_body(text, start):
+            hits.append((start, len(text)))
+            cursor = len(text)
+            continue
+        reference_end = _parse_reference_end(text, start, _enclosing_closers(text, start))
+        if reference_end is not None:
+            value = text[start:reference_end]
+            bare = _IDENTIFIER_RE.fullmatch(value) is not None
+            if not (tight and bare) and not (bare and _is_high_entropy_identifier(value)):
+                continue
+            hits.append((start, reference_end))
+            cursor = reference_end
+            continue
+        end = _value_end(text, start)
+        if end <= start:
+            continue
+        hits.append((start, end))
+        cursor = end
+    return hits
+
+
+class _AssignmentMatch:
+    """Truthy stand-in for a regex match on the assignment rule."""
+
+    def __bool__(self) -> bool:
+        return True
+
+
+class _AssignmentRule:
+    """Assignment secret rule: a secret-named target bound to literal data.
+
+    Duck-types the two regex methods the scrub and predicate paths use, so the
+    rule keeps one identity in ``_SECRET_PATTERNS`` while its value
+    classification is a stack-checked syntax parse rather than a regular
+    expression.
+    """
+
+    def search(self, text: object) -> _AssignmentMatch | None:
+        if not isinstance(text, str) or not _assignment_hits(text):
+            return None
+        return _AssignmentMatch()
+
+    def sub(self, replacement: str, text: object) -> object:
+        if not isinstance(text, str):
+            return text
+        hits = _assignment_hits(text)
+        if not hits:
+            return text
+        parts: list[str] = []
+        cursor = 0
+        for start, end in hits:
+            parts.append(text[cursor:start])
+            parts.append("[redacted]")
+            cursor = end
+        parts.append(text[cursor:])
+        return "".join(parts)
+
+
+_ASSIGNMENT_RULE = _AssignmentRule()
 
 _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{6,}"), r"\1[redacted]"),
-    (_ASSIGNMENT_SECRET_RE, r"\1\2[redacted]"),
+    (_ASSIGNMENT_RULE, r"\1\2[redacted]"),
     (re.compile(r"\bsk-[A-Za-z0-9_-]{8,}"), "[redacted]"),
     (re.compile(r"\bghp_[A-Za-z0-9]{20,}"), "[redacted]"),
     # The literal is split so repository secret scanners do not flag the
