@@ -1443,7 +1443,7 @@ def plugin_state_dir() -> Path | None:
     That is ``<hermes home>/plugin-data/bundlebees`` for the active profile.
     """
     try:
-        from plugins.plugin_storage import plugin_data_dir
+        from .sdk_support import plugin_data_dir
     except Exception:
         return None
     try:

@@ -447,10 +447,10 @@ def test_launcher_client_reads_capacity(monkeypatch):
 
 
 def test_tool_status_on_off():
-    from tests.fakes import FakeCtx, load_plugin
+    from tests.fakes import register_legacy, FakeCtx, load_plugin
 
     ctx = FakeCtx()
-    load_plugin().register(ctx)
+    register_legacy(load_plugin(), ctx)
     assert "bundlebees_go_max" in ctx.tools
 
     class Client:

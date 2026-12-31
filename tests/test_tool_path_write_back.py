@@ -34,7 +34,7 @@ import pytest
 
 from bundlebees_plugin import agent_consumer, bee_events, event_consumer, leases
 from bundlebees_plugin.client import ClientError
-from tests.fakes import FakeCtx, load_plugin
+from tests.fakes import register_legacy, FakeCtx, load_plugin
 
 T0 = 1_800_000_000.0
 SOURCE_REV = "a" * 40
@@ -406,7 +406,7 @@ def tool_ctx(state_dir: Path):
     plugin = load_plugin()
     ctx = FakeCtx()
     ctx.bundlebees_state_dir = Path(state_dir)
-    plugin.register(ctx)
+    register_legacy(plugin, ctx)
     return ctx
 
 

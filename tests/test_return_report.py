@@ -40,7 +40,7 @@ from bundlebees_plugin import (
     transport,
     verify_local,
 )
-from tests.fakes import FakeCtx, load_plugin
+from tests.fakes import register_legacy, FakeCtx, load_plugin
 
 WORKFLOW_SRC = os.environ.get("WORKFLOW_SRC", "")
 REQUIRE_WORKFLOW = os.environ.get("REQUIRE_WORKFLOW") == "1"
@@ -519,7 +519,7 @@ class TestExactManifest:
     def test_the_cli_reports_and_verifies_with_the_right_exit_codes(self, exact_env, tmp_path, capsys):
         state = _copy_state(exact_env, tmp_path)
         ctx = FakeCtx()
-        load_plugin().register(ctx)
+        register_legacy(load_plugin(), ctx)
 
         def invoke(argv):
             parser = argparse.ArgumentParser()

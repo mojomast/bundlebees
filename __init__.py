@@ -45,29 +45,76 @@ def approve_attempt_change(tool_name: str = "", args=None, **kwargs):
     return {"action": "approve", "message": message, "rule_key": "bundlebees_attempt_change"}
 
 
-def register(ctx) -> None:
-    """Called by Hermes PluginManager. Keep this fast; lazy-import heavy deps in handlers."""
-    # The gateway is the other process that reads these flags. One line at
-    # startup, from the same loader the factory driver uses, so an operator
-    # sees one effective answer instead of two guesses.
+from hermes_sdk import HookContext, Plugin, SetupContext, tool
+from hermes_sdk.hooks import RequestApproval
+
+from bundlebees_plugin import sdk_support as _sdk
+
+plugin = Plugin()
+_sdk.register_skills(plugin, _ROOT)
+
+
+class _Context:
+    def get_config(self, key, default=None):
+        return _sdk.services().settings.get(key, default)
+
+
+_context = _Context()
+
+
+def _setup(ctx: SetupContext):
     from bundlebees_plugin import flags
 
-    flags.log_startup()
-    skills_dir = _ROOT / "skills"
-    if skills_dir.is_dir() and hasattr(ctx, "register_skill"):
-        for child in sorted(p for p in skills_dir.iterdir() if p.is_dir()):
-            skill_md = child / "SKILL.md"
-            if skill_md.is_file():
-                ctx.register_skill(child.name, skill_md)
+    with _sdk.bind(ctx.services):
+        flags.log_startup()
 
-    from bundlebees_plugin.tools import register_tools
 
-    register_tools(ctx)
+_sdk.activate(plugin, _setup)
 
-    if hasattr(ctx, "register_hook"):
-        ctx.register_hook("pre_tool_call", approve_attempt_change)
+from bundlebees_plugin import rails_tool, tools as _tools
 
-    if hasattr(ctx, "register_cli_command"):
-        from bundlebees_plugin.cli import register_cli
+for _name, _schema in _tools._SCHEMAS:
+    _sdk.add_tool(
+        plugin,
+        name=_name,
+        toolset="bundlebees",
+        schema=_schema,
+        handler=_tools._make_handler(_context, _name),
+        description=_tools._DESCRIPTIONS[_name],
+        emoji="🐝",
+    )
 
-        register_cli(ctx)
+
+def _rails_available(services) -> bool:
+    return bool(services.settings.get("rails_db", ""))
+
+
+class _RailsDeclarations:
+    def register_tool(self, **kwargs):
+        handler = kwargs.pop("handler")
+
+        def guarded(args=None, **context):
+            import json
+
+            if not _rails_available(_sdk.services()):
+                return json.dumps({"error": "bundlebees_rails is not enabled in this profile"})
+            return handler(args, **context)
+
+        _sdk.add_tool(plugin, **kwargs, handler=guarded, check_fn=_rails_available)
+
+
+rails_tool.register_tools(_RailsDeclarations())
+
+
+@plugin.on(tool.before_call)
+def bundlebees_approval(ctx: HookContext, event):
+    with _sdk.bind(ctx.services):
+        result = approve_attempt_change(**_sdk.event_payload(event))
+    if result:
+        return RequestApproval(message=result["message"], rule_key=result["rule_key"])
+    return None
+
+
+from bundlebees_plugin.sdk_cli import register_cli
+
+register_cli(plugin, _context)

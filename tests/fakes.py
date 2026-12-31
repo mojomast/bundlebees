@@ -110,9 +110,23 @@ def secret_scope(values: Mapping[str, str | None] | None = None, *, raises: bool
     agent_mod.secret_scope = scope_mod
     sys.modules["agent"] = agent_mod
     sys.modules["agent.secret_scope"] = scope_mod
+    from bundlebees_plugin import sdk_support
+
+    class _Secrets:
+        def get(self, name, default=None):
+            return get_secret(name, default)
+
+    class _Services:
+        secrets = _Secrets()
+
+        def __getattr__(self, item):
+            raise ImportError("Hermes plugin services are not active")
+
+    _token = sdk_support._current.set(_Services())
     try:
         yield calls
     finally:
+        sdk_support._current.reset(_token)
         for key, value in saved.items():
             if value is None:
                 sys.modules.pop(key, None)
@@ -156,3 +170,29 @@ def require_sandbox_interpreter(preferred: str = "auto") -> None:
             pytest.skip("the sandbox cannot exec the coordinator interpreter; set verify_python")
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def register_legacy(plugin, ctx) -> None:
+    """Replay the pre-SDK register(ctx) calls from the SDK declarations, for tests written against FakeCtx."""
+    from bundlebees_plugin import flags
+
+    flags.log_startup()
+    root = Path(plugin.__file__).resolve().parent
+    if hasattr(ctx, "register_skill"):
+        for ext in plugin.plugin.extensions:
+            path = getattr(ext, "path", None)
+            if path is not None:
+                ctx.register_skill(ext.name, root / path)
+    from bundlebees_plugin.tools import register_tools
+
+    register_tools(ctx)
+
+    if hasattr(ctx, "register_hook"):
+        def approve(**kwargs):
+            result = plugin.approve_attempt_change(**kwargs)
+            return result
+        ctx.register_hook("pre_tool_call", approve)
+    if hasattr(ctx, "register_cli_command"):
+        from bundlebees_plugin.cli import register_cli
+
+        register_cli(ctx)

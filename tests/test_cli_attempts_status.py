@@ -26,7 +26,7 @@ import pytest
 
 from bundlebees_plugin import agent_consumer, attribution, cli, grants, leases
 from bundlebees_plugin.brief import validate_brief
-from tests.fakes import FakeCtx, load_plugin, secret_scope
+from tests.fakes import register_legacy, FakeCtx, load_plugin, secret_scope
 
 
 def _stamp(minutes_ago: int) -> str:
@@ -69,7 +69,7 @@ LOOKALIKE = "sk" + "-" + "a" * 32
 def _ctx(settings: dict | None = None) -> FakeCtx:
     plugin = load_plugin()
     ctx = FakeCtx(settings=settings)
-    plugin.register(ctx)
+    register_legacy(plugin, ctx)
     return ctx
 
 
@@ -219,7 +219,7 @@ def _snapshot(root: Path) -> dict[str, str]:
 def test_register_cli_adds_the_read_only_views():
     plugin = load_plugin()
     ctx = FakeCtx()
-    plugin.register(ctx)
+    register_legacy(plugin, ctx)
 
     record = ctx.cli_commands["bundlebees"]
     parser = argparse.ArgumentParser()

@@ -1099,3 +1099,10 @@ __all__ = [
     "set_backend_factory",
     "set_data_dir",
 ]
+
+
+from bundlebees_plugin import sdk_support as _sdk
+
+_routes = router
+dashboard_backend = _sdk.dashboard_backend(_routes)
+del router

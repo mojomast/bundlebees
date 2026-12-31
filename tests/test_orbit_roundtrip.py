@@ -27,7 +27,7 @@ from pathlib import Path
 import pytest
 
 from bundlebees_plugin.client import ClientError, OrbitAdapterClient
-from tests.fakes import FakeCtx, load_plugin
+from tests.fakes import register_legacy, FakeCtx, load_plugin
 from tests.test_cli_acdd import BRANCH, GOOD_PATCH, APPROVED_TEST, _ctx, _frozen, _invoke, _records, _repo, _write
 
 ORBIT_SRC = os.environ.get("ORBIT_SRC", "")
@@ -104,7 +104,7 @@ def test_real_orbit_api_to_bundlebees_verifier_round_trip(tmp_path, capsys):
         ctx = FakeCtx(settings={})
         ctx.bundlebees_client = orbit
         ctx.bundlebees_state_dir = state
-        load_plugin().register(ctx)
+        register_legacy(load_plugin(), ctx)
         brief = {"objective": "make value two", "source_rev": base, "branch": BRANCH, "project": "demo",
                  "assigned_files": ["src/a.py"], "acceptance": {"criteria": ["AC-001"], "tests": [APPROVED_TEST]},
                  "tests": [APPROVED_TEST], "contract": frozen}

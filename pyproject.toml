@@ -1,6 +1,6 @@
 [project]
 name = "bundlebees"
-version = "0.2.0"
+version = "0.3.0"
 description = "Hermes plugin for orchestrating CUA bees"
 readme = "README.md"
 license = { text = "MIT" }

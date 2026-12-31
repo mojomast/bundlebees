@@ -12,7 +12,7 @@ import io
 import pytest
 
 from bundlebees_plugin import board_stock, factory_driver, flags, memory_recall
-from tests.fakes import FakeCtx, load_plugin
+from tests.fakes import register_legacy, FakeCtx, load_plugin
 
 
 def _shared_file(tmp_path, text: str):
@@ -118,7 +118,7 @@ def test_log_startup_writes_exactly_one_line(tmp_path, monkeypatch):
 
 def test_gateway_registration_logs_the_effective_flags(tmp_path, monkeypatch, capsys):
     _isolate(monkeypatch, _shared_file(tmp_path, "MEMORY_ENABLED=1\n"))
-    load_plugin().register(FakeCtx())
+    register_legacy(load_plugin(), FakeCtx())
     assert "bundlebees flags: MEMORY_ENABLED=1" in capsys.readouterr().err
 
 

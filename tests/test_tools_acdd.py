@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from tests.fakes import FakeCtx, load_plugin
+from tests.fakes import register_legacy, FakeCtx, load_plugin
 
 SHA = "a" * 40
 
@@ -141,7 +141,7 @@ def test_tool_schema_budget():
     tiktoken = pytest.importorskip("tiktoken")
     plugin = load_plugin()
     ctx = FakeCtx()
-    plugin.register(ctx)
+    register_legacy(plugin, ctx)
     body = json.dumps([rec["schema"] for rec in ctx.tools.values()], separators=(",", ":"), ensure_ascii=False)
     measured = len(tiktoken.get_encoding("o200k_base").encode(body))
     assert measured <= 900, (measured, body)

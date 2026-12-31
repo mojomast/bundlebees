@@ -14,7 +14,7 @@ from dataclasses import fields
 from pathlib import Path
 
 from bundlebees_plugin import doctor, security
-from tests.fakes import FakeCtx, load_plugin
+from tests.fakes import register_legacy, FakeCtx, load_plugin
 
 
 # ---------------------------------------------------------------------------
@@ -72,7 +72,7 @@ def _ctx(settings=None, client=None):
     ctx = FakeCtx(settings=dict(settings or {}))
     if client is not None:
         ctx.bundlebees_client = client
-    plugin.register(ctx)
+    register_legacy(plugin, ctx)
     return ctx
 
 

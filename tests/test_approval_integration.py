@@ -37,6 +37,19 @@ def real_route(tmp_path, monkeypatch):
     agent.secret_scope = scope
     monkeypatch.setitem(sys.modules, "agent", agent)
     monkeypatch.setitem(sys.modules, "agent.secret_scope", scope)
+    from bundlebees_plugin import sdk_support
+
+    class _Secrets:
+        def get(self, name, default=None):
+            return scope.get_secret(name, default)
+
+    class _Services:
+        secrets = _Secrets()
+
+        def __getattr__(self, item):
+            raise ImportError("Hermes plugin services are not active")
+
+    monkeypatch.setattr(sdk_support._shared, "activation", _Services())
     state = tmp_path / "state"
     state.mkdir()
     request = approval.create_request(
@@ -60,7 +73,7 @@ def real_route(tmp_path, monkeypatch):
     API.reset_state()
     API.set_data_dir(state)
     app = FastAPI()
-    app.include_router(API.router, prefix="/api/plugins/bundlebees")
+    app.include_router(API._routes, prefix="/api/plugins/bundlebees")
     with TestClient(app) as http:
         yield http, state, request
     API.reset_state()

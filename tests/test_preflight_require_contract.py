@@ -10,7 +10,7 @@ import argparse
 import json
 
 from bundlebees_plugin import preflight, tools
-from tests.fakes import FakeCtx, load_plugin
+from tests.fakes import register_legacy, FakeCtx, load_plugin
 
 SHA = "b" * 40
 
@@ -47,7 +47,7 @@ def test_registered_cli_reads_the_setting(tmp_path, capsys):
     path.write_text(json.dumps(_brief()), encoding="utf-8")
     plugin = load_plugin()
     ctx = FakeCtx(settings={"require_contract": True})
-    plugin.register(ctx)
+    register_legacy(plugin, ctx)
     record = ctx.cli_commands["bundlebees"]
     parser = argparse.ArgumentParser()
     record["setup_fn"](parser)

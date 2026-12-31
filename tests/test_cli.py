@@ -17,7 +17,7 @@ import pytest
 
 from bundlebees_plugin import leases, metrics, security
 from bundlebees_plugin.client import ClientError
-from tests.fakes import FakeCtx, load_plugin
+from tests.fakes import register_legacy, FakeCtx, load_plugin
 
 try:
     from bundlebees_plugin import cli
@@ -131,7 +131,7 @@ def _ctx(client: FakeClient, config: dict | None = None) -> FakeCtx:
     settings = {"verify_allow_unsafe_local": True, **(config or {})}
     ctx = FakeCtx(settings=settings)
     ctx.bundlebees_client = client
-    plugin.register(ctx)
+    register_legacy(plugin, ctx)
     return ctx
 
 
@@ -194,7 +194,7 @@ def _verify_argv(repo: Path, state: Path, *extra: str) -> list[str]:
 def test_register_cli_registers_bundlebees_group():
     plugin = load_plugin()
     ctx = FakeCtx()
-    plugin.register(ctx)
+    register_legacy(plugin, ctx)
 
     assert "bundlebees" in ctx.cli_commands
     record = ctx.cli_commands["bundlebees"]

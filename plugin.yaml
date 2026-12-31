@@ -1,6 +1,6 @@
 # Native Hermes plugin manifest (v2). Quote version. Keep provides_* in sync with register().
 name: bundlebees
-version: "0.2.0"
+version: "0.3.0"
 description: >-
   Orchestrate CUA bees from Hermes: check launcher health, dispatch leased
   briefs, watch attempts, and generate a paste-ready host setup prompt.
@@ -27,14 +27,15 @@ tags:
   - desktop
 manifest_version: 2
 api_version: 1
-requires_hermes: ">=0.23.0"
+requires_hermes: ">=1.1.0"
 provides_tools:
-  - bundlebees_status
-  - bundlebees_dispatch
   - bundlebees_attempt
-  - bundlebees_host_prompt
-  - bundlebees_route_preview
+  - bundlebees_dispatch
   - bundlebees_go_max
+  - bundlebees_host_prompt
+  - bundlebees_rails
+  - bundlebees_route_preview
+  - bundlebees_status
 provides_hooks:
   - pre_tool_call
 requires_env:
@@ -221,3 +222,11 @@ config_schema:
     description: >-
       Optional read-only tiktoken encoding cache for offline tests in the
       verifier sandbox; must be outside your home directory.
+
+optional_env:
+  - name: BUNDLEBEES_APPROVAL_SECRET
+    description: Signing secret used to verify Bundlebees approvals.
+    secret: true
+  - name: GITHUB_TOKEN
+    description: Optional coordinator credential for reviewing packets.
+    secret: true
