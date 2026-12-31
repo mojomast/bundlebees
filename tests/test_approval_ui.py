@@ -115,7 +115,7 @@ def client(tmp_path, monkeypatch):
     API.reset_state()
     API.set_data_dir(tmp_path)
     app = FastAPI()
-    app.include_router(API.router, prefix="/api/plugins/bundlebees")
+    app.include_router(API._routes, prefix="/api/plugins/bundlebees")
     with TestClient(app) as test:
         yield test, fake
     API.reset_state()

@@ -1641,7 +1641,7 @@ def get_launcher_token(name: str = TOKEN_SECRET_NAME) -> str | None:
     dotenv files, keychains or credential files itself.
     """
     try:
-        from agent.secret_scope import get_secret
+        from .sdk_support import get_secret
     except Exception:
         return None
     try:

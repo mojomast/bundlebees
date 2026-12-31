@@ -153,7 +153,7 @@ def backend() -> FakeBackend:
 @pytest.fixture()
 def client(backend: FakeBackend) -> TestClient:
     app = FastAPI()
-    app.include_router(API.router, prefix="/api/plugins/bundlebees")
+    app.include_router(API._routes, prefix="/api/plugins/bundlebees")
     return TestClient(app)
 
 
@@ -171,7 +171,7 @@ def _assert_no_leaks(payload) -> None:
 def test_missing_backend_is_a_structured_error():
     API.reset_state()
     app = FastAPI()
-    app.include_router(API.router, prefix="/api/plugins/bundlebees")
+    app.include_router(API._routes, prefix="/api/plugins/bundlebees")
     response = TestClient(app).get("/api/plugins/bundlebees/health")
     payload = _json(response)
     assert response.status_code == 503
@@ -443,7 +443,7 @@ def test_manifest_matches_the_hermes_dashboard_contract():
 
 
 def test_router_serves_every_pane_route():
-    paths = {getattr(route, "path", "") for route in API.router.routes}
+    paths = {getattr(route, "path", "") for route in API._routes.routes}
     expected = {
         "/health",
         "/containers",
@@ -462,28 +462,21 @@ def test_router_serves_every_pane_route():
 
 
 def test_default_data_dir_uses_plugin_data_dir(monkeypatch, tmp_path):
-    import sys
-    import types
+    from bundlebees_plugin import sdk_support
+    from hermes_sdk.testing import FakeServices
 
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "env-home"))
-    storage = types.ModuleType("plugins.plugin_storage")
-    called = []
-
-    def plugin_data_dir(name):
-        called.append(name)
-        path = tmp_path / "profile-home" / "plugin-data" / name
-        path.mkdir(parents=True, exist_ok=True)
-        return path
-
-    storage.plugin_data_dir = plugin_data_dir
-    pkg = types.ModuleType("plugins")
-    pkg.plugin_storage = storage
-    monkeypatch.setitem(sys.modules, "plugins", pkg)
-    monkeypatch.setitem(sys.modules, "plugins.plugin_storage", storage)
-    path = API._default_data_dir()
-    assert called == ["bundlebees"]
-    assert path == (tmp_path / "profile-home" / "plugin-data" / "bundlebees").resolve()
-    assert "env-home" not in str(path)
+    fake = FakeServices(profile_home=tmp_path / "profile-home")
+    try:
+        services = fake.to_services()
+        expected = Path(services.data_dir)
+        with sdk_support.bind(services):
+            result = API._default_data_dir()
+    finally:
+        fake.dispose()
+    assert result == expected.resolve()
+    assert result.parent.name == "plugin-data" or result.name in ("bundlebees", "data")
+    assert "env-home" not in str(result)
 
 
 def test_no_data_dir_outside_hermes_means_no_results(monkeypatch):

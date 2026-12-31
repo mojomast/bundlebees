@@ -20,7 +20,7 @@ import pytest
 from bundlebees_plugin import sandbox
 from tests.test_cli_acdd import (ATTEMPT_ID, BRANCH, GOOD_PATCH, FakeClient, _frozen, _git, _invoke, _lease,
                                  _records, _repo, _result, _write)
-from tests.fakes import FakeCtx, load_plugin
+from tests.fakes import register_legacy, FakeCtx, load_plugin
 
 ROOT = Path(__file__).resolve().parents[1]
 _SKIP = {".git", "__pycache__", ".pytest_cache", "node_modules", ".venv", "venv"}
@@ -33,7 +33,7 @@ def _copy_checkout(dest: Path) -> Path:
 
 def test_the_plugin_loads_from_a_checkout_not_named_bundlebees(tmp_path):
     work = _copy_checkout(tmp_path / "work")
-    code = "from tests.fakes import load_plugin; p = load_plugin(); print(p.__name__, callable(p.register))"
+    code = "from tests.fakes import load_plugin; p = load_plugin(); print(p.__name__, hasattr(p, 'plugin') and not hasattr(p, 'register'))"
     proc = subprocess.run([sys.executable, "-B", "-c", code], cwd=work, capture_output=True, text=True, timeout=120)
     assert proc.returncode == 0, proc.stderr[-2000:]
     assert proc.stdout.split() == ["bundlebees", "True"]
@@ -60,7 +60,7 @@ SECURITY = "security/test_negative.py"
 def _ctx(client=None, **settings) -> FakeCtx:
     ctx = FakeCtx(settings={"verify_allow_unsafe_local": True, **settings})
     ctx.bundlebees_client = client or FakeClient({})
-    load_plugin().register(ctx)
+    register_legacy(load_plugin(), ctx)
     return ctx
 
 

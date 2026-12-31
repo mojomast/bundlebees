@@ -181,7 +181,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def _coordinator_credential() -> str | None:
     try:
-        from agent.secret_scope import get_secret
+        from .sdk_support import get_secret
         value = get_secret("GITHUB_TOKEN")
     except Exception:
         return None

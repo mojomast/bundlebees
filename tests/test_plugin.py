@@ -7,7 +7,7 @@ from pathlib import Path
 
 import yaml
 
-from tests.fakes import FakeCtx, ROOT, load_plugin
+from tests.fakes import register_legacy, FakeCtx, ROOT, load_plugin
 
 
 def _declared_tools() -> list[str]:
@@ -18,7 +18,7 @@ def _declared_tools() -> list[str]:
 def test_register_tool_names_match_manifest():
     plugin = load_plugin()
     ctx = FakeCtx()
-    plugin.register(ctx)
+    register_legacy(plugin, ctx)
     declared = _declared_tools()
     assert sorted(ctx.tools) == sorted(declared)
 
@@ -26,7 +26,7 @@ def test_register_tool_names_match_manifest():
 def test_handlers_return_json_strings():
     plugin = load_plugin()
     ctx = FakeCtx()
-    plugin.register(ctx)
+    register_legacy(plugin, ctx)
     for name, rec in ctx.tools.items():
         result = rec["handler"]({})
         assert isinstance(result, str), name
@@ -37,7 +37,7 @@ def test_handlers_return_json_strings():
 def test_register_adds_attempt_approval_hook_declared_in_manifest():
     plugin = load_plugin()
     ctx = FakeCtx()
-    plugin.register(ctx)
+    register_legacy(plugin, ctx)
     data = yaml.safe_load((ROOT / "plugin.yaml").read_text(encoding="utf-8"))
     assert data.get("provides_hooks") == ["pre_tool_call"]
     assert "pre_tool_call" in ctx.hooks
@@ -46,7 +46,7 @@ def test_register_adds_attempt_approval_hook_declared_in_manifest():
 def test_attempt_approval_hook_scope():
     plugin = load_plugin()
     ctx = FakeCtx()
-    plugin.register(ctx)
+    register_legacy(plugin, ctx)
     hook = ctx.hooks["pre_tool_call"]
     for op in ("cancel", "review"):
         result = hook(tool_name="bundlebees_attempt", args={"op": op, "attempt_id": "a1"})

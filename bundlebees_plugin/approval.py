@@ -385,7 +385,7 @@ def approval_key(signing_key: bytes | str | None = None) -> bytes:
     if signing_key is not None:
         return _key_bytes(signing_key)
     try:
-        from agent.secret_scope import get_secret
+        from .sdk_support import get_secret
     except Exception as exc:  # noqa: BLE001 - absent scope is a named refusal
         raise ApprovalError(
             "approval_key_unavailable",

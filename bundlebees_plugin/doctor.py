@@ -381,7 +381,7 @@ _GATEWAY_PATH_KEYS = ("path", "directory", "location", "root", "plugin_path")
 
 def _hermes_home() -> Path:
     try:
-        from hermes_cli.config import get_hermes_home
+        from .sdk_support import profile_home as get_hermes_home
 
         return Path(get_hermes_home())
     except Exception:
@@ -498,8 +498,10 @@ def _version_info_hermes_version(get_info: Callable[[], Any] | None = None) -> s
     """
     try:
         if get_info is None:
-            from hermes_cli.version_info import get_version_info as get_info
-        base = str(getattr(get_info(), "base_version", "") or "").strip()
+            from .sdk_support import services
+            base = str(services().policy.version() or "").strip()
+        else:
+            base = str(getattr(get_info(), "base_version", "") or "").strip()
     except Exception:
         return None
     if re.fullmatch(r"\d+(?:\.\d+){1,3}", base) and base != "0.0.0":

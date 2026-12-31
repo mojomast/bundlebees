@@ -447,11 +447,15 @@ def test_settings_boundary_reads_the_hermes_profile_file(monkeypatch):
     stored = {
         "plugins": {"entries": {"bundlebees": {"settings": {"require_contract": True}}}}
     }
-    stub = types.ModuleType("hermes_cli.config")
-    stub.load_config_readonly = lambda: stored
-    monkeypatch.setitem(sys.modules, "hermes_cli", types.ModuleType("hermes_cli"))
-    monkeypatch.setitem(sys.modules, "hermes_cli.config", stub)
-    config = settings.settings_from_hermes_config()
+    from bundlebees_plugin import sdk_support
+    from hermes_sdk.testing import FakeServices
+
+    fake = FakeServices(settings={"require_contract": True})
+    try:
+        with sdk_support.bind(fake.to_services()):
+            config = settings.settings_from_hermes_config()
+    finally:
+        fake.dispose()
     assert settings.require_contract(config) is True
 
 

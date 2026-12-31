@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 
-from tests.fakes import FakeCtx, load_plugin
+from tests.fakes import register_legacy, FakeCtx, load_plugin
 from tests.test_tools import FakeClient
 
 COMPACT_KEYS = {"attempt_id", "state", "project", "branch", "model", "updated_at"}
@@ -39,7 +39,7 @@ def _client(n: int = 50) -> FakeClient:
 def _status(args, client):
     plugin = load_plugin()
     ctx = FakeCtx()
-    plugin.register(ctx)
+    register_legacy(plugin, ctx)
     ctx.bundlebees_client = client
     return json.loads(ctx.tools["bundlebees_status"]["handler"](args)), ctx
 

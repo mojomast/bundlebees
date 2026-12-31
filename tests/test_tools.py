@@ -12,7 +12,7 @@ import json
 import pytest
 
 from bundlebees_plugin.client import ClientError
-from tests.fakes import FakeCtx, ROOT, load_plugin, secret_scope
+from tests.fakes import register_legacy, FakeCtx, ROOT, load_plugin, secret_scope
 
 # Hostile canary strings, runtime-assembled (see the module docstring note).
 CANARY_VALUE = "leaked" + "value"
@@ -137,7 +137,7 @@ class FakeClient:
 def _ctx():
     plugin = load_plugin()
     ctx = FakeCtx()
-    plugin.register(ctx)
+    register_legacy(plugin, ctx)
     return ctx
 
 

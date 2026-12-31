@@ -138,27 +138,18 @@ def settings_from_ctx(ctx: Any) -> dict[str, Any]:
 
 
 def settings_from_hermes_config() -> dict[str, Any]:
-    """``plugins.entries.bundlebees.settings`` from the read-only Hermes config."""
+    """Plugin settings from the active SDK profile."""
     out = dict(DEFAULTS)
+    from . import sdk_support as hermes_adapter
+
     try:
-        from hermes_cli.config import load_config_readonly
+        settings = hermes_adapter.services().settings
+        for key in DEFAULTS:
+            value = settings.get(key, None)
+            if value is not None:
+                out[key] = value
     except Exception:
-        return out
-    try:
-        config = load_config_readonly() or {}
-    except Exception:
-        return out
-    entry = _mapping(_mapping(_mapping(config).get("plugins")).get("entries")).get(PLUGIN_ID)
-    entry = _mapping(entry)
-    settings = _mapping(entry.get("settings"))
-    legacy = _mapping(entry.get("config"))
-    for key, default in DEFAULTS.items():
-        if key in settings and settings[key] is not None:
-            out[key] = settings[key]
-        elif key in legacy and legacy[key] is not None:
-            out[key] = legacy[key]
-        else:
-            out[key] = default
+        return dict(DEFAULTS)
     return out
 
 

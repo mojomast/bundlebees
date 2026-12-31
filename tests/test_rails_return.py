@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from bundlebees_plugin import job as jobs, leases, return_report
-from tests.fakes import FakeCtx, load_plugin
+from tests.fakes import register_legacy, FakeCtx, load_plugin
 from tests.test_return_report import GITLEAKS, SUITE, _frozen, _git
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -204,7 +204,7 @@ def packet(tmp_path, capsys, request):
     anchors.write_text(json.dumps(cfg))
     anchors.chmod(0o600)
     ctx = FakeCtx({"rails_db": str(ledger)})
-    load_plugin().register(ctx)
+    register_legacy(load_plugin(), ctx)
     cmd = ctx.cli_commands["bundlebees"]
     parser = argparse.ArgumentParser()
     cmd["setup_fn"](parser)

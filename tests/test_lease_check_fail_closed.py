@@ -11,14 +11,14 @@ import json
 
 import pytest
 
-from tests.fakes import FakeCtx, load_plugin
+from tests.fakes import register_legacy, FakeCtx, load_plugin
 from tests.test_tools import FakeClient, _brief
 
 
 def _ctx():
     plugin = load_plugin()
     ctx = FakeCtx()
-    plugin.register(ctx)
+    register_legacy(plugin, ctx)
     return ctx
 
 

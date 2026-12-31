@@ -34,7 +34,7 @@ import pytest
 
 from bundlebees_plugin import acdd_cli, cli, leases, security, tdd
 from bundlebees_plugin import contract as acdd
-from tests.fakes import FakeCtx, load_plugin
+from tests.fakes import register_legacy, FakeCtx, load_plugin
 
 CID = "A1B-fup3-fixture"
 SRC = "src/a.py"
@@ -206,7 +206,7 @@ def _contract_file(tmp_path: Path, frozen: dict) -> Path:
 def _cli_ctx() -> FakeCtx:
     plugin = load_plugin()
     ctx = FakeCtx(settings={"verify_allow_unsafe_local": True})
-    plugin.register(ctx)
+    register_legacy(plugin, ctx)
     return ctx
 
 

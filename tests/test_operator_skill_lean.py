@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-from tests.fakes import FakeCtx, ROOT, load_plugin
+from tests.fakes import register_legacy, FakeCtx, ROOT, load_plugin
 
 SKILL = ROOT / "skills" / "bundlebees-operator" / "SKILL.md"
 VERIFY_REF = "references/verify-and-deploy.md"
@@ -26,7 +26,7 @@ class RecordingCtx(FakeCtx):
 
 def test_no_per_turn_system_section():
     ctx = RecordingCtx()
-    load_plugin().register(ctx)
+    register_legacy(load_plugin(), ctx)
     assert ctx.sections == []
 
 
